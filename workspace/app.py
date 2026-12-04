@@ -83,7 +83,8 @@ class Window(Gtk.ApplicationWindow):
         Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
 
         header = Gtk.HeaderBar(show_title_buttons=True)
-        header.set_title_widget(Gtk.Label(label="Nightty"))
+        # A custom title widget suppresses GTK's automatic window-title label.
+        header.set_title_widget(Gtk.Box(visible=False))
         self.tab_bar = Box(spacing=0)
         self.tab_bar.pack_start(self.shells.tab_bar, False, False, 0)
         header.pack_start(self.tab_bar)
@@ -388,29 +389,36 @@ class Window(Gtk.ApplicationWindow):
         if self.workspace_button.get_label() != mode_label:
             self.workspace_button.set_label(mode_label)
         for terminal, _pid in self.shells.terminals:
-            control = getattr(terminal, "workspace_tab_button", None)
-            if control is None:
-                continue
-            mode = (self.inspector_return_mode if self.mode == "inspect" else self.mode
-                    ) if terminal is self.shells.current else terminal.workspace_mode
-            if mode == "console":
-                self.shells.update_cwd(terminal)
-                folder = terminal.workspace_cwd
-            elif (terminal is self.shells.current and self.active is not None
-                  and self.shells.browser_state_tab is terminal):
-                folder = self.active.path
-            else:
-                browser = terminal.workspace_browser
-                folder = browser["paths"][browser["active"]]
-            folder = folder or terminal.workspace_browser["paths"][0]
-            suffix = " · done" if terminal.workspace_exited else ""
-            control.set_label((self.display_path(folder) if mode in {"files", "gallery"}
-                               else str(folder)) + suffix)
+            self.refresh_tab_label(terminal)
+            css = terminal.workspace_tab_button.get_style_context()
+            css.add_class("top-tab-active") if terminal is self.shells.current else css.remove_class("top-tab-active")
+
+    def refresh_tab_label(self, terminal):
+        mode = (self.inspector_return_mode if self.mode == "inspect" else self.mode
+                ) if terminal is self.shells.current else terminal.workspace_mode
+        title = ""
+        if mode == "console":
+            self.shells.update_cwd(terminal)
+            folder = terminal.workspace_cwd
+            title = (terminal.props.window_title or "").strip()
+        elif (terminal is self.shells.current and self.active is not None
+              and self.shells.browser_state_tab is terminal):
+            folder = self.active.path
+        else:
+            browser = terminal.workspace_browser
+            folder = browser["paths"][browser["active"]]
+        folder = folder or terminal.workspace_browser["paths"][0]
+        path_label = self.display_path(folder) if mode in {"files", "gallery"} else str(folder)
+        suffix = " · done" if terminal.workspace_exited else ""
+        tab_label = (title or path_label) + suffix
+        control = terminal.workspace_tab_button
+        if control.get_label() != tab_label:
+            control.set_label(tab_label)
             control.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
             control.get_child().set_max_width_chars(24)
-            control.set_tooltip_text(str(folder))
-            css = control.get_style_context()
-            css.add_class("top-tab-active") if terminal is self.shells.current else css.remove_class("top-tab-active")
+        tooltip = f"{title}\n{folder}" if title and title != str(folder) else str(folder)
+        if control.get_tooltip_text() != tooltip:
+            control.set_tooltip_text(tooltip)
 
     def refresh_tab_paths(self):
         if self.get_visible():

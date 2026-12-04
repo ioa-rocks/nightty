@@ -104,6 +104,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                 if step["number"] == 0 and not step.get("startup_checked"):
                     assert window.mode == "console"
                     assert window.stack.get_visible_child_name() == "console"
+                    assert not window.get_titlebar().get_title_widget().get_visible()
                     assert len(window.shells.terminals) == 1
                     assert len(window.shells.tab_bar.get_children()) == 1
                     assert not window.shells.notebook.get_show_tabs()
@@ -111,9 +112,11 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.file_panes is None and not window.panes
                     assert window.gallery_flow is None
                     assert not hasattr(window, "regime_button")
-                    assert window.shells.terminals[0][0].workspace_tab_button.get_label() == str(child)
-                    assert window.shells.terminals[0][0].workspace_tab_button.get_child().get_max_width_chars() == 24
-                    terminal_font = window.shells.terminals[0][0].get_font()
+                    terminal = window.shells.terminals[0][0]
+                    shell_title = (terminal.props.window_title or "").strip()
+                    assert terminal.workspace_tab_button.get_label() == (shell_title or str(child))
+                    assert terminal.workspace_tab_button.get_child().get_max_width_chars() == 24
+                    terminal_font = terminal.get_font()
                     assert terminal_font.get_size_is_absolute()
                     assert terminal_font.get_size() == window.appearance["fonts"]["files_px"] * Pango.SCALE
                     assert terminal_font.get_weight() == window.appearance["fonts"]["files_weight"]
@@ -1017,7 +1020,10 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     screenshot("inspect-pdf")
                     window.set_mode("project")
                     screenshot("project")
-                    window.shells.new(command=["/bin/sh", "-c", "printf 'SURFACE_TERMINAL_OK\\n'; exec /bin/sh"])
+                    window.shells.new(command=[
+                        "/bin/sh", "-c",
+                        "printf '\\033]2;Fix <parser> & add tests\\007SURFACE_TERMINAL_OK\\n'; exec /bin/sh",
+                    ])
                     window.set_mode("console")
                     step["number"] = 6
                 elif number == 6:
@@ -1025,6 +1031,34 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     text = terminal.get_text_format(Vte.Format.TEXT) or ""
                     if "SURFACE_TERMINAL_OK" not in [line.strip() for line in text.splitlines()]:
                         return True
+                    if terminal.workspace_tab_button.get_label() != "Fix <parser> & add tests":
+                        return True
+                    assert terminal.workspace_tab_button.get_tooltip_text() == (
+                        f"Fix <parser> & add tests\n{terminal.workspace_cwd}"
+                    )
+                    window.set_mode("project")
+                    assert terminal.workspace_tab_button.get_label() == str(terminal.workspace_browser["paths"][0])
+                    window.set_mode("console")
+                    assert terminal.workspace_tab_button.get_label() == "Fix <parser> & add tests"
+                    window.shells.select(0)
+                    step["other_tab_label"] = window.shells.current.workspace_tab_button.get_label()
+                    terminal.feed_child(b"printf '\\033]0;Review terminal title support\\007'\n")
+                    step["number"] = 6.1
+                elif number == 6.1:
+                    terminal = window.shells.terminals[1][0]
+                    if terminal.workspace_tab_button.get_label() != "Review terminal title support":
+                        return True
+                    assert window.shells.current is window.shells.terminals[0][0]
+                    assert window.shells.current.workspace_tab_button.get_label() == step["other_tab_label"]
+                    terminal.feed_child(b"printf '\\033]2;\\007'\n")
+                    step["number"] = 6.2
+                elif number == 6.2:
+                    terminal = window.shells.terminals[1][0]
+                    if terminal.workspace_tab_button.get_label() != str(terminal.workspace_cwd):
+                        return True
+                    assert terminal.workspace_tab_button.get_tooltip_text() == str(terminal.workspace_cwd)
+                    window.shells.select(1)
+                    checks.append("OSC titles update background Shell tabs, preserve Project labels, and clear to the folder")
                     shell_tab = window.shells.terminals[1][0]
                     shell_tab.workspace_browser["paths"] = (bulk, output)
                     generation = tuple(pane.generation for pane in window.panes)
@@ -1407,7 +1441,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     step["number"] = 19
                 elif number == 19:
                     pane = window.panes[0]
-                    if pane.path != Path("/bin"):
+                    # Navigation sets the path before the loading rows are ready.
+                    if pane.path != Path("/bin") or pane.placeholder_source:
                         return True
                     assert pane.cursor_logical() == 0
                     assert pane.view.get_cursor()[0]

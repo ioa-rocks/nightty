@@ -237,7 +237,7 @@ class ShellTabs:
         tab_group = Box(spacing=0)
         tab_button = button(tab_name, lambda target=terminal: self.select(target.workspace_page_index))
         tab_button.add_css_class("top-tab")
-        tab_button.set_tooltip_text(f"{tab_name} · {folder}")
+        tab_button.set_tooltip_text(tab_name)
         tab_button.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         tab_button.get_child().set_max_width_chars(24)
         close_button = button("×", lambda target=terminal: self.close(target))
@@ -255,6 +255,8 @@ class ShellTabs:
             remaining.workspace_page_index = number
         if self.current is None:
             self.current = terminal
+        terminal.connect("notify::window-title",
+                         lambda changed, _property: self.window.refresh_tab_label(changed))
 
         def exited(*_):
             record[1] = 0
