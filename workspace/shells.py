@@ -135,6 +135,11 @@ class ShellTabs:
         if (control or shift) and not alt and key in {"return", "kp_enter"}:
             _terminal.feed_child(b"\n")
             return True
+        if (key in {"insert", "kp_insert"}
+                and event.state & Gtk.accelerator_get_default_mod_mask() == Gdk.ModifierType.CONTROL_MASK
+                and _terminal.get_has_selection()):
+            _terminal.copy_clipboard_format(Vte.Format.TEXT)
+            return True
         if ((control and shift and key == "v")
                 or (shift and not control and key in {"insert", "kp_insert"})) and not alt:
             self.paste_clipboard(_terminal)
