@@ -147,13 +147,13 @@ class Pane(Box):
         # IconView otherwise gives fallback fonts (for example Japanese names)
         # taller cells, breaking the fixed-height two-column navigation grid.
         self.row_text_height = self.view.create_pango_layout("Ag").get_pixel_size()[1]
-        self.prefix_xpad = 2
-        marker = Gtk.CellRendererText(xpad=self.prefix_xpad, ypad=0, width_chars=1,
+        # Shift the prefix and filename together within the fixed item width.
+        marker = Gtk.CellRendererText(xpad=3, ypad=0, width_chars=1,
                                       weight=self.window.appearance["fonts"]["files_weight"])
         marker.set_fixed_size(-1, self.row_text_height)
         self.view.pack_start(marker, False)
         self.view.set_cell_data_func(marker, self.prefix_color)
-        renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, xpad=2, ypad=0,
+        renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, xpad=1, ypad=0,
                                         weight=self.window.appearance["fonts"]["files_weight"])
         renderer.set_fixed_size(-1, self.row_text_height)
         self.renderer = renderer
@@ -1135,8 +1135,8 @@ class Pane(Box):
         color.parse(self.window.palette["directory"])
         context.set_source_rgba(color.red, color.green, color.blue, color.alpha)
         # IconView places column two before the viewport midpoint when it
-        # reserves room for a scrollbar. Match the outer border's marker gap.
-        x = self.view.get_item_width() + self.file_column_spacing + self.prefix_xpad
+        # reserves room for a scrollbar.
+        x = self.view.get_item_width() + self.file_column_spacing + 2
         context.rectangle(x, 0, 2, height)
         context.fill()
         return False
