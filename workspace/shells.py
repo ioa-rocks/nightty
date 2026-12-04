@@ -115,9 +115,17 @@ class ShellTabs:
         if record is None or not record[1]:
             return
         try:
-            terminal.workspace_cwd = Path(os.readlink(f"/proc/{record[1]}/cwd"))
+            folder = Path(os.readlink(f"/proc/{record[1]}/cwd"))
         except OSError:
-            pass
+            return
+        terminal.workspace_cwd = folder
+        return folder
+
+    def queue_browser_command(self, terminal, command, folder):
+        terminal.workspace_pending.append(command)
+        terminal.workspace_cwd = folder
+        terminal.workspace_browser_cwd = folder
+        self.flush_commands(terminal)
 
     @staticmethod
     def flush_commands(terminal):
@@ -225,6 +233,8 @@ class ShellTabs:
             folder = (self.window.active.path if self.window.active is not None
                       else self.window.initial_browser_state["paths"][0])
         terminal.workspace_cwd = folder
+        # Shell directory already accounted for by the panes or a command launched from them.
+        terminal.workspace_browser_cwd = folder
         argv = command or [os.environ.get("SHELL", "/bin/bash"), "-i"]
         self.sequence += 1
         terminal.workspace_tab_number = self.sequence

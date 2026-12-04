@@ -955,15 +955,10 @@ class Window(Gtk.ApplicationWindow):
         if mode not in {"files", "project", "console", "gallery", "inspect"}:
             mode = "files"
         previous_mode = self.mode
-        if (mode in {"files", "gallery", "project"} and self.file_panes is None
-                and self.shells.current is not None):
-            terminal = self.shells.current
-            self.shells.update_cwd(terminal)
-            if terminal.workspace_cwd is not None:
-                browser = terminal.workspace_browser
-                paths = list(browser["paths"])
-                paths[browser["active"]] = terminal.workspace_cwd
-                browser["paths"] = tuple(paths)
+        terminal = self.shells.current
+        if (previous_mode == "console" and mode in {"files", "gallery", "project"}
+                and terminal is not None and not self.shells.restoring):
+            self.sync_active_pane_to_shell(terminal)
         if mode == "gallery":
             self.ensure_gallery()
         elif mode == "files":
@@ -974,7 +969,6 @@ class Window(Gtk.ApplicationWindow):
             self.shells.browser_state_tab = self.shells.current
         previous_pane_mode = (self.active.content_stack.get_visible_child_name()
                               if self.active is not None else "files")
-        terminal = self.shells.current
         if (mode == "project" and previous_mode != "project"
                 and not self.shells.restoring and not preserve_project_return):
             return_mode = (self.inspector_return_mode if previous_mode == "inspect"
@@ -1408,9 +1402,9 @@ class Window(Gtk.ApplicationWindow):
                 natural_command = name != "-" and "$" not in command and "~" not in command
                 shell_command = (command if natural_command and terminal.workspace_cwd == previous_directory
                                  else f"cd {shlex.quote(str(target))}")
-                terminal.workspace_pending.append(shell_command + "\n")
-                terminal.workspace_cwd = target
-                self.shells.flush_commands(terminal)
+                self.shells.queue_browser_command(terminal, shell_command + "\n", target)
+            else:
+                terminal.workspace_browser_cwd = target
             self.shells.notebook.set_current_page(terminal.workspace_page_index)
             if self.mode != "gallery" or target == previous_directory:
                 self.focus_active_browser()
@@ -1443,9 +1437,7 @@ class Window(Gtk.ApplicationWindow):
             return
         payload = (f"cd {shlex.quote(str(directory))} && {command}\n"
                    if terminal.workspace_cwd != directory else command + "\n")
-        terminal.workspace_pending.append(payload)
-        terminal.workspace_cwd = directory
-        self.shells.flush_commands(terminal)
+        self.shells.queue_browser_command(terminal, payload, directory)
         self.command_refresh_pending = True
         self.set_mode("console")
         self.shells.notebook.set_current_page(terminal.workspace_page_index)
@@ -1470,6 +1462,20 @@ class Window(Gtk.ApplicationWindow):
                 self.sync_shell_to_active_pane()
             self.set_mode("console")
 
+    def sync_active_pane_to_shell(self, terminal):
+        folder = self.shells.update_cwd(terminal)
+        if folder is None or folder == terminal.workspace_browser_cwd:
+            return
+        terminal.workspace_browser_cwd = folder
+        if self.shells.browser_state_tab is terminal:
+            if self.active.path != folder:
+                self.active.navigate(folder)
+        else:
+            browser = terminal.workspace_browser
+            paths = list(browser["paths"])
+            paths[browser["active"]] = folder
+            browser["paths"] = tuple(paths)
+
     def sync_shell_to_active_pane(self):
         terminal = self.shells.current
         if (terminal is None or terminal.workspace_exited or self.active is None
@@ -1478,10 +1484,9 @@ class Window(Gtk.ApplicationWindow):
         self.shells.update_cwd(terminal)
         folder = self.active.path
         if terminal.workspace_cwd == folder:
+            terminal.workspace_browser_cwd = folder
             return
-        terminal.workspace_pending.append(f"cd {shlex.quote(str(folder))}\n")
-        terminal.workspace_cwd = folder
-        self.shells.flush_commands(terminal)
+        self.shells.queue_browser_command(terminal, f"cd {shlex.quote(str(folder))}\n", folder)
 
     def mode_shortcut(self, key):
         key = (key or "").lower()

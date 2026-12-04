@@ -68,9 +68,11 @@ optional agent backend. The existing browser AgentConsole remains independent.
   command line: typing from either browser pane enters it. Enter runs a command
   in that tab's shell from the active pane's folder, and a simple `cd` changes
   that pane's folder. Commands show the shell while they run. At a shell prompt,
-  Ctrl+O switches between shell and the tab's previous view. From Files or Gallery,
-  it brings an idle shell to the active pane's folder. While another program
-  owns the terminal, Ctrl+O goes to that program, including through SSH.
+  Ctrl+O switches between shell and the tab's previous view. When the shell
+  changes directory, opening Commander follows it in the active pane. From
+  Files or Gallery, Ctrl+O brings an idle shell to the active pane's folder.
+  While another program owns the terminal, Ctrl+O goes to that program,
+  including through SSH.
   Browser navigation itself never injects commands into a running shell or
   agent. Typing `exit` in the final shell tab quits Nightty. Hiding the window
   preserves terminal processes. Ctrl+click opens

@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shlex
 import sys
 import tempfile
 import threading
@@ -1572,6 +1573,38 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     if short_tab.workspace_tab_button.get_label() != "/":
                         return True
                     checks.append("tab paths follow shell directory changes")
+                    browser = short_tab.workspace_browser
+                    active = browser["active"]
+                    assert window.shells.terminal_shortcut(short_tab,
+                        argparse.Namespace(keyval=Gdk.KEY_1, state=Gdk.ModifierType.CONTROL_MASK))
+                    assert window.active is window.panes[active]
+                    assert window.active.path == Path("/")
+                    assert window.panes[1 - active].path == browser["paths"][1 - active]
+
+                    left, right = window.panes
+                    window.activate_pane(right)
+                    window.set_mode("files")
+                    right.navigate(project)
+                    window.set_mode("console")
+                    assert window.shells.terminal_shortcut(short_tab,
+                        argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
+                    assert right.path == project
+                    step["left_before_cdd"] = left.path
+                    window.set_mode("console")
+                    folder = shlex.quote(str(child / "assets"))
+                    short_tab.feed_child(f'cdd() {{ cd "$1"; }}; cdd {folder}\n'.encode())
+                    step["number"] = 60
+                elif number == 60:
+                    short_tab = step["short_tab"]
+                    pid = next(pid for terminal, pid in window.shells.terminals if terminal is short_tab)
+                    if Path(os.readlink(f"/proc/{pid}/cwd")) != child / "assets":
+                        return True
+                    assert window.shells.terminal_shortcut(short_tab,
+                        argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
+                    left, right = window.panes
+                    assert window.mode == "files" and window.active is right
+                    assert right.path == child / "assets" and left.path == step["left_before_cdd"]
+                    checks.append("Shell directory changes, including shell functions, update only the active pane")
                     short_tab.feed_child(b"exit\n")
                     step["number"] = 27
                 elif number == 27:
