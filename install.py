@@ -14,7 +14,7 @@ def settings(*args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shortcut", help="GNOME accelerator, e.g. F12")
+    parser.add_argument("--shortcut", help="GNOME accelerator, e.g. '<Super>F12'")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     launcher = Path.home() / ".local/bin/nightty"

@@ -148,17 +148,17 @@ folder positions stay with their tabs while the app is running. An optional
 global shortcut can run the installed launcher to show/hide the existing window.
 The existing state location is retained so settings survive the rename.
 
-Install after validation with `python3 install.py --shortcut F12`. It adds a
+Install after validation with `python3 install.py --shortcut '<Super>F12'`. It adds a
 `nightty` command, application entry and an optional global GNOME shortcut,
 preserving other custom shortcuts and refusing an existing launcher from another
 application. The launcher uses `assets/nightty-icon-constellation.png`; the
 previous icon remains at `assets/nightty-icon.png`. Running `nightty .`
-opens the caller's directory. F12 show/hide
-is not an anchored Wayland drop-down; the window remains compositor-managed.
+opens the caller's directory. Super+F12 shows or hides the compositor-managed
+window from anywhere on the desktop.
 The application is single-instance: `./run.sh` presents the existing window,
 while the installed `nightty` shortcut toggles it. The running process keeps
 the code loaded when it started. After changing source, quit with Ctrl+Q before
-running `./run.sh` again; F12 only hides the process.
+running `./run.sh` again.
 
 ## Project recognition
 
@@ -280,7 +280,7 @@ search again; Escape or Close returns to the original folder. This search finds
   from native views or an idle shell. Foreground terminal programs receive
   their own keys.
 - Escape closes an expanded single-file preview, inline search, or find results; it leaves
-  Gallery, Files and Project open. F12 hides the window.
+  Gallery, Files and Project open.
 - Type in a Files or Gallery pane to use the command line; Enter runs the command
   and opens its output, while `cd`, `cd ..`, `cd -`, and `cd /path` change the
   active pane. Backspace removes the last command character while focus is on a
@@ -317,7 +317,8 @@ search again; Escape or Close returns to the original folder. This search finds
   Shift+F5: copy with a same-folder filename; Shift+F6: rename in place;
   F7: create a directory in the active pane; F8: delete selected or marked items
 - ⇄ in the top bar: file operation progress and cancellation
-- Escape: leave Inspect or inline search; F12: hide; Ctrl+Q: explicit quit
+- Super+F12 shows or hides Nightty when configured as the global GNOME shortcut.
+  Ctrl+Q quits Nightty.
 
 ## Code layout
 

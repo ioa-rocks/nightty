@@ -1528,15 +1528,14 @@ class Window(Gtk.ApplicationWindow):
             if self.inspector.key(key, ctrl, shift, alt):
                 return True
             # Let the text view handle editing shortcuts and text input.
-            if not (key == "F12" or ctrl and (
+            if not (ctrl and (
                     key in {"1", "2", "3", "4"}
                     or not shift and not alt and key.lower() in {"o", "p", "i", "q"}
                     or shift and key.lower() == "t")):
                 return False
         if terminal_focus and not (
                 ctrl and (not shift and key.lower() in {"o", "p", "q", "1", "2", "3", "4"}
-                          or shift and key.lower() in {"o", "p", "t", "c", "v"})
-                or key == "F12"):
+                          or shift and key.lower() in {"o", "p", "t", "c", "v"})):
             return False
         if terminal_focus and ctrl and shift and key.lower() in {"o", "p"}:
             self.shells.current.feed_child(
@@ -1574,8 +1573,6 @@ class Window(Gtk.ApplicationWindow):
                 self.shells.paste_clipboard(terminal)
         elif ctrl and key.lower() == "q":
             self.quit()
-        elif key == "F12":
-            self.hide()
         elif key == "Escape" and self.mode == "files" and self.active.search_row.get_visible():
             self.active.hide_search()
         elif key == "Escape" and self.mode == "files" and self.active.results_active:
