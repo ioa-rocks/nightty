@@ -24,7 +24,15 @@ class FileOperations:
         self.popover = None
         self.jobs_label = None
         self.cancel_button = None
-        self.button = button("⇄", self.show_jobs)
+        content = Gtk.Box(spacing=5, halign=Gtk.Align.CENTER)
+        self.spinner = Gtk.Spinner(visible=False, valign=Gtk.Align.CENTER,
+                                   width_request=16, height_request=16)
+        self.button_label = Gtk.Label(label="⇄")
+        content.append(self.spinner)
+        content.append(self.button_label)
+        self.button = Gtk.Button(child=content)
+        self.button.connect("clicked", lambda *_: self.show_jobs())
+        self.button.update_property([Gtk.AccessibleProperty.LABEL], ["File operations"])
         self.button.set_tooltip_text("File operations")
 
     def running(self):
@@ -597,9 +605,9 @@ class FileOperations:
             pane.focus_file_path(pane.entries[next_row][3], select_only=True)
 
     def update(self):
-        running = [job for job in self.jobs if job.status in {"queued", "copying", "moving", "conflict", "deleting"}]
+        running = self.running()
         waiting = [job for job in running if job.status == "conflict" and job.conflict is not None]
-        self.button.set_label(f"⇄ {len(running)}" if running else "⇄")
+        active = len(running) > len(waiting)
         for job in self.jobs:
             conflict = getattr(job, "conflict", None)
             if conflict is not None and getattr(job, "background", False) and not conflict.alerted:
@@ -644,11 +652,19 @@ class FileOperations:
                 if self.window.mode != "files":
                     unit = "items" if job.operation == "delete" else "files"
                     self.window.status.set_text(f"{job.operation.title()} {job.status}: {job.files} {unit}, {format_size(job.bytes)}" + (f" · {job.error}" if job.error else ""))
+        self.spinner.set_visible(active)
+        self.spinner.set_spinning(active)
+        if active:
+            self.button.add_css_class("transfer-active")
+        else:
+            self.button.remove_css_class("transfer-active")
+        indicator = str(len(running)) if running else ""
         if self.alert or waiting:
-            self.button.set_label(f"⇄ !{len(running) or ''}")
+            indicator = f"!{indicator}"
             self.button.add_css_class("transfer-alert")
         else:
             self.button.remove_css_class("transfer-alert")
+        self.button_label.set_text(indicator if active else f"⇄ {indicator}".rstrip())
         if running:
             progress = f"{len(running)} operation(s) · " + " · ".join(
                 f"{job.files} {'items' if job.operation == 'delete' else 'files'} / {format_size(job.bytes)}" for job in running)

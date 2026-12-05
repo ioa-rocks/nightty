@@ -30,6 +30,7 @@ headerbar button.top-tab { padding:5px 11px; border-bottom:2px solid transparent
 headerbar button.top-tab-active { background:$surface; color:$foreground; border-bottom-color:$accent; }
 headerbar button.tab-close { color:$muted; padding:5px 5px; }
 headerbar button.tab-close:hover { color:$header_text; }
+headerbar button.transfer-active { color:#ffad56; font-weight:700; }
 headerbar button.transfer-alert { background:#a83f32; color:#ffffff; font-weight:700; }
 button { border-radius:2px; padding:4px 8px; }
 button:checked { background:$accent; color:$accent_text; }
