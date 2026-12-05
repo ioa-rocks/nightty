@@ -15,6 +15,38 @@ from .widgets import (Box, button, connect_click, connect_focus, connect_key, dr
                       on_resize, scrolled)
 
 
+class _FileListModel:
+    def __init__(self, entries, capacity):
+        self.entries, self.capacity = entries, capacity
+        self.store = Gtk.ListStore(str, str, str, str, str)
+        self.logical_to_stores = {}
+        self.store_to_logical = {}
+        self.path_to_stores = {}
+        self.next_row = 0
+        self.rows = min(len(entries), max(capacity, len(entries) - capacity))
+
+    def append_rows(self, batch):
+        if self.next_row >= self.rows:
+            return
+        empty = ["", "", "", "", ""]
+        end = min(self.rows, self.next_row + batch)
+        for row in range(self.next_row, end):
+            for logical in (row, row + self.capacity):
+                position = len(self.store)
+                if logical < len(self.entries):
+                    entry = self.entries[logical]
+                    self.store.append(entry)
+                    self.logical_to_stores.setdefault(logical, []).append(position)
+                    self.store_to_logical[position] = logical
+                    self.path_to_stores.setdefault(entry[3], []).append(position)
+                else:
+                    self.store.append(empty)
+        if end == self.rows and len(self.entries) > 2 * self.capacity:
+            self.store.append(empty)
+            self.store.append(empty)
+        self.next_row = end
+
+
 class Pane(Box):
     def __init__(self, window, folder, index):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -94,7 +126,10 @@ class Pane(Box):
         self.results_row.pack_end(button("Refresh", lambda: self.window.repeat_find(self, reveal=True)), False, False, 0)
         self.pack_start(self.results_row, False, False, 0)
         self.results_row.hide()
-        self.store = Gtk.ListStore(str, str, str, str, str)
+        self.entries = []
+        self.capacity = 1
+        self.file_model = _FileListModel(self.entries, self.capacity)
+        self.store = self.file_model.store
         self.view = Gtk.IconView(model=self.store)
         self.view.set_selection_mode(Gtk.SelectionMode.MULTIPLE)
         self.view.set_columns(2)
@@ -105,11 +140,9 @@ class Pane(Box):
         self.view.set_column_spacing(2)
         self.view.set_margin(0)
         self.view.set_item_orientation(Gtk.Orientation.HORIZONTAL)
-        self.entries = []
-        self.capacity = 1
-        self.logical_to_stores = {}
-        self.store_to_logical = {}
-        self.path_to_stores = {}
+        self.logical_to_stores = self.file_model.logical_to_stores
+        self.store_to_logical = self.file_model.store_to_logical
+        self.path_to_stores = self.file_model.path_to_stores
         self.row_pitch = None
         self.top_inset = 4
         self.geometry_measured = False
@@ -121,7 +154,6 @@ class Pane(Box):
         self.layout_pending = False
         self.selection_anchor = 0
         self.model_fill_source = 0
-        self.model_next_start = 0
         self.model_pending_target = None
         self.model_pending_select = False
         self.model_pending_range = None
@@ -132,11 +164,8 @@ class Pane(Box):
         self.info_cache = {}
         self.footer_serial = 0
         self.space_serial = 0
-        self.staging_store = None
-        self.staging_next_start = 0
-        self.staging_logical_to_stores = {}
-        self.staging_store_to_logical = {}
-        self.staging_path_to_stores = {}
+        self.staging_model = None
+        self.displayed_directory = None
         self.directory_paths = set()
         self.listed_rows = []
         self.scan_rows = []
@@ -202,10 +231,10 @@ class Pane(Box):
         self.count.set_selectable(False)
         self.search_row.hide()
 
-    def navigate(self, path, selected_name=None):
+    def navigate(self, path, selected_name=None, *, keep_position=False):
         if self.results_active:
             self.leave_results()
-        if self.search_row.get_visible():
+        if self.search_row.get_visible() and not keep_position:
             self.hide_search()
         path = Path(path).expanduser()
         if not path.is_absolute():
@@ -217,13 +246,18 @@ class Pane(Box):
         restore_path = None
         if selected_name is not None:
             restore_path = path.parent if selected_name == ".." else path / selected_name
+        elif keep_position and path == self.path:
+            restore_path = self.pending_restore_path
         elif path == self.path.parent:
             restore_path = self.path
+        keep_position = keep_position and path == self.displayed_directory
         self.generation += 1
         generation = self.generation
         requested_created = self.sort_key == "created"
         self.created_loaded = False
-        self.stop_model_fill()
+        if not keep_position:
+            self.stop_model_fill()
+            self.listed_rows = []
         if self.scan_flush_source:
             GLib.source_remove(self.scan_flush_source)
             self.scan_flush_source = 0
@@ -231,7 +265,6 @@ class Pane(Box):
             GLib.source_remove(self.placeholder_source)
             self.placeholder_source = 0
         self.scan_rows = []
-        self.listed_rows = []
         self.pending_restore_path = str(restore_path) if restore_path is not None else None
         if path != self.path:
             self.previous_path = self.path
@@ -240,7 +273,7 @@ class Pane(Box):
         self.location.set_tooltip_text(str(path))
         self.count.set_text("Loading…")
         announced = hasattr(self.window, "active") and hasattr(self.window, "status")
-        if announced:
+        if announced and not keep_position:
             self.window.state.remember_folder(path)
             self.window.directory_changed(self)
 
@@ -269,7 +302,17 @@ class Pane(Box):
                 self.show_directory_rows(self.scan_rows, loading=True)
             return True
 
-        self.scan_flush_source = GLib.timeout_add(80, flush)
+        if not keep_position:
+            self.scan_flush_source = GLib.timeout_add(80, flush)
+
+        def displayed():
+            if self.content_stack.get_visible_child_name() == "gallery":
+                self.gallery.show()
+            if self.window.quick_enabled:
+                if self.index == 1:
+                    self.window.quick_destination.set_text(str(path))
+                elif not self.entries:
+                    self.window.update_quick_view()
 
         def loaded(rows):
             if generation != self.generation:
@@ -284,14 +327,7 @@ class Pane(Box):
             if not announced:
                 self.window.state.remember_folder(path)
                 self.window.directory_changed(self)
-            self.show_directory_rows(rows)
-            if self.content_stack.get_visible_child_name() == "gallery":
-                self.gallery.show()
-            if self.window.quick_enabled:
-                if self.index == 1:
-                    self.window.quick_destination.set_text(str(path))
-                elif not self.entries:
-                    self.window.update_quick_view()
+            self.show_directory_rows(rows, keep_position=keep_position, displayed=displayed)
 
         def failed(exc):
             if generation != self.generation:
@@ -302,27 +338,21 @@ class Pane(Box):
             if self.scan_flush_source:
                 GLib.source_remove(self.scan_flush_source)
                 self.scan_flush_source = 0
-            self.show_directory_rows([])
+            if not keep_position:
+                self.show_directory_rows([])
             self.count.set_text(f"Cannot open {path}: {exc}")
             self.window.refresh_folder_footer(self)
 
         self.window.async_call(lambda: directory_entries(path, self.hidden,
-            on_batch=batches.put, cancelled=lambda: generation != self.generation,
+            on_batch=None if keep_position else batches.put,
+            cancelled=lambda: generation != self.generation,
             include_created=requested_created), loaded, failed,
             executor=self.window.listing_pool)
 
-    def show_directory_rows(self, rows, loading=False):
+    def show_directory_rows(self, rows, loading=False, *, keep_position=False, displayed=None):
         path = self.path
-        keep_focus = (self is self.window.active and self.window.mode == "files"
-                      and self.window.get_focus() is self.view)
-        rows = sort_directory_rows(rows, self.sort_key, self.sort_reverse)
-        self.listed_rows = rows
-        old_entries = self.entries
-        old_cursor_path = None
-        if self.view.get_cursor()[0]:
-            cursor_path = self.view.get_cursor()[1]
-            if cursor_path is not None and cursor_path.get_indices()[0] < len(self.store):
-                old_cursor_path = self.store[cursor_path][3]
+        sorting = self.sort_key, self.sort_reverse
+        rows = sort_directory_rows(rows, *sorting)
         entries = []
         directories = set()
         if path.parent != path:
@@ -337,27 +367,28 @@ class Pane(Box):
                 self.window.file_color(name, directory, symlink, executable)])
             if directory:
                 directories.add(entry_path)
-        self.entries = entries
-        self.entry_sizes = {str(path / name): size for name, directory, _symlink, size,
-                            _exec, _modified, _created in rows
-                            if not directory}
-        if not loading:
-            self.marked_paths.intersection_update(row[3] for row in entries)
-        self.directory_paths = directories
-        if loading:
-            self.count.set_text(f"{len(rows)} found · loading…")
+        def publish(model=None):
+            if sorting != (self.sort_key, self.sort_reverse):
+                self.show_directory_rows(rows, loading, keep_position=keep_position, displayed=displayed)
+                return
+            self.displayed_directory = path
+            self.listed_rows = rows
+            self.entry_sizes = {str(path / name): size for name, directory, _symlink, size,
+                                _exec, _modified, _created in rows if not directory}
+            self.directory_paths = directories
+            if loading:
+                self.count.set_text(f"{len(rows)} found · loading…")
+            else:
+                self.count.set_text(f"{len(rows)} entries" + (" · hidden included" if self.hidden else ""))
+            self.show_entries(entries, loading, model)
+            self.window.refresh_folder_footer(self, request_space=keep_position)
+            if displayed is not None:
+                displayed()
+
+        if keep_position:
+            self.prepare_refresh(entries, publish)
         else:
-            self.count.set_text(f"{len(rows)} entries" + (" · hidden included" if self.hidden else ""))
-        self.window.refresh_folder_footer(self)
-        restore_found = any(row[3] == self.pending_restore_path for row in entries)
-        self.rebuild_entries(restore_path=self.pending_restore_path,
-                             preserve=bool(old_entries and not restore_found and
-                                           old_cursor_path in {row[3] for row in entries}))
-        if keep_focus:
-            self.view.grab_focus()
-        self.window.refresh_file_footer(self)
-        if not loading:
-            self.pending_restore_path = None
+            publish()
 
     def up(self):
         if self.results_active:
@@ -369,12 +400,9 @@ class Pane(Box):
         if self.results_active:
             self.window.repeat_find(self)
             return
-        path = self.pending_restore_path or self.cursor_entry_path()
-        name = (".." if path == str(self.path.parent) else Path(path).name) if path else None
-        self.navigate(self.path, selected_name=name)
+        self.navigate(self.path, keep_position=True)
 
     def begin_results(self, query, scope, preserve_marks=False, focus=True):
-        restore_path = None
         if not self.results_active:
             current = self.cursor_logical()
             self.results_restore_name = (self.entries[current][1]
@@ -382,18 +410,17 @@ class Pane(Box):
             self.results_saved_marks = self.marked_paths.copy()
         elif self.results_cancel is not None:
             self.results_cancel.set()
-            if preserve_marks:
-                restore_path = self.pending_restore_path or self.cursor_entry_path()
         self.results_serial += 1
         self.results_cancel = threading.Event()
         self.results_active = True
         self.results_query, self.results_scope = query, scope
-        self.results_matches = []
         self.results_created_loaded = False
         if not preserve_marks:
+            self.results_matches = []
             self.marked_paths.clear()
         self.generation += 1  # Discard any unfinished directory listing.
-        self.stop_model_fill()
+        if not preserve_marks:
+            self.stop_model_fill()
         if self.scan_flush_source:
             GLib.source_remove(self.scan_flush_source)
             self.scan_flush_source = 0
@@ -403,9 +430,13 @@ class Pane(Box):
         if self.search_row.get_visible():
             self.search_row.hide()
             self.search.set_text("")
-        self.pending_restore_path = restore_path
+        self.pending_restore_path = None
+        self.displayed_directory = None
         self.results_row.show()
-        self.show_result_rows(loading=True)
+        if preserve_marks:
+            self.count.set_text(f"{len(self.entries)} found · searching…")
+        else:
+            self.show_result_rows(loading=True)
         if focus:
             self.view.grab_focus()
         return self.results_serial, self.results_cancel
@@ -427,14 +458,13 @@ class Pane(Box):
         self.navigate(self.path, selected_name=restore_name)
         self.view.grab_focus()
 
-    def show_result_rows(self, loading=False, outcome=None, error=None):
-        old_entries = self.entries
-        current = self.current_path() if old_entries else None
+    def show_result_rows(self, loading=False, outcome=None, error=None, *, keep_position=False):
         entries = []
         directories = set()
         sizes = {}
         matches = sorted(self.results_matches,
                          key=lambda match: (match.path.name, str(match.path.parent).casefold()))
+        sorting = self.sort_key, self.sort_reverse
         key = self.sort_key
         if key == "extension":
             matches.sort(key=lambda match: match.path.suffix.casefold(), reverse=self.sort_reverse)
@@ -456,11 +486,6 @@ class Pane(Box):
                 directories.add(path)
             else:
                 sizes[path] = match.size
-        self.entries = entries
-        self.directory_paths = directories
-        self.entry_sizes = sizes
-        if not loading:
-            self.marked_paths.intersection_update(row[3] for row in entries)
         count = len(entries)
         if error:
             summary = f"Search failed: {error}"
@@ -470,19 +495,61 @@ class Pane(Box):
             summary = f"{count} found" + (" · limit reached" if outcome and outcome.truncated else "")
             if outcome and outcome.skipped:
                 summary += f" · {outcome.skipped} inaccessible"
-        self.count.set_text(summary)
-        scope_label = "this tree" if self.results_scope == "tree" else "indexed files"
-        self.results_label.set_text(f"FIND  {self.results_query}  ·  {scope_label}  ·  {summary}")
+        def publish(model=None):
+            if sorting != (self.sort_key, self.sort_reverse):
+                self.show_result_rows(loading, outcome, error, keep_position=keep_position)
+                return
+            self.directory_paths = directories
+            self.entry_sizes = sizes
+            self.count.set_text(summary)
+            scope_label = "this tree" if self.results_scope == "tree" else "indexed files"
+            self.results_label.set_text(f"FIND  {self.results_query}  ·  {scope_label}  ·  {summary}")
+            self.show_entries(entries, loading, model)
+
+        if keep_position:
+            self.prepare_refresh(entries, publish)
+        else:
+            publish()
+
+    def show_entries(self, entries, loading, model=None):
+        old_entries = self.entries
+        cursor = self.cursor_entry_path()
+        keep_focus = (self is self.window.active and self.window.mode == "files"
+                      and self.window.get_focus() is self.view)
+        self.entries = entries
         paths = {row[3] for row in entries}
-        restore_found = self.pending_restore_path in paths
-        self.rebuild_entries(restore_path=self.pending_restore_path,
-                             preserve=not restore_found and str(current) in paths)
+        if not loading:
+            self.marked_paths.intersection_update(paths)
+        restore = self.pending_restore_path
+        preserve = model is not None or (restore not in paths and cursor in paths)
+        self.rebuild_entries(restore_path=restore, preserve=preserve, old_entries=old_entries,
+                             prepared=model)
         if not loading:
             self.pending_restore_path = None
-        if self is self.window.active and self.window.mode in {"files", "gallery"}:
-            selected = self.selected_paths()
-            self.window.selection = selected[0] if selected else None
+        if keep_focus:
+            self.view.grab_focus()
         self.window.refresh_file_footer(self)
+
+    def prepare_refresh(self, entries, publish):
+        # Leave the current model usable until every row of the replacement is ready.
+        generation = self.generation
+        model = _FileListModel(entries, self.visible_capacity())
+
+        def build():
+            nonlocal model
+            if generation != self.generation:
+                return False
+            capacity = self.visible_capacity()
+            if model.capacity != capacity:
+                model = _FileListModel(entries, capacity)
+            model.append_rows(256)
+            if model.next_row < model.rows:
+                return True
+            publish(model)
+            return False
+
+        if build():
+            GLib.idle_add(build)
 
     def favourite(self):
         self.window.state.toggle_favourite(self.path)
@@ -608,12 +675,14 @@ class Pane(Box):
         return self.entries[logical][3] if logical is not None and logical < len(self.entries) else None
 
     def focus_file_path(self, path=None, *, select_only=False):
+        self.model_layout_target = None
         if select_only:
             self.pending_restore_path = None
         positions = self.path_to_stores.get(str(path), ()) if path is not None else ()
         if positions:
-            logical = self.store_to_logical.get(positions[0])
-            position = self.store_position(logical) if logical is not None else None
+            logical = self.store_to_logical[positions[0]]
+            top = self.top_for_cursor(logical, self.visible_top())
+            position = self.store_position(logical, top)
             cursor = Gtk.TreePath.new_from_indices([position]) if position is not None else None
         elif select_only:
             logical = next((i for i, row in enumerate(self.entries) if row[3] == str(path)), None)
@@ -644,16 +713,25 @@ class Pane(Box):
             self.unloaded_selected_paths.clear()
             self.view.select_path(cursor)
         self.view.handler_unblock(self.cursor_handler)
-        self.view.scroll_to_path(cursor, False, 0.0, 0.0)
+        if select_only:
+            self.align_model(logical, top)
+        else:
+            self.view.scroll_to_path(cursor, False, 0.0, 0.0)
         self.selected()
 
     def model_rows(self):
         """Enough rows for each screen to show adjacent full filename columns."""
-        count = len(self.entries)
-        return min(count, max(self.capacity, count - self.capacity))
+        return self.file_model.rows
+
+    @property
+    def model_next_start(self):
+        return self.file_model.next_row
 
     def max_top(self):
         return max(0, len(self.entries) - 2 * self.capacity)
+
+    def top_for_cursor(self, index, top):
+        return min(self.max_top(), max(0, index - 2 * self.capacity + 1, min(top, index)))
 
     def visible_top(self):
         return min(self.max_top(), max(0, round(
@@ -781,6 +859,7 @@ class Pane(Box):
         else:
             next_top = top
         self.pending_restore_path = None
+        self.model_layout_target = None
         self.model_pending_target = None
         self.model_pending_range = None
         if target == current:
@@ -846,7 +925,8 @@ class Pane(Box):
     def scroll_changed(self, _adjustment):
         if hasattr(self, "scroll_overlay"):
             self.scroll_overlay.drawing_area.queue_draw()
-        if self.snapping_scroll or not self.geometry_measured or not self.entries:
+        if (self.snapping_scroll or self.model_layout_target is not None
+                or not self.geometry_measured or not self.entries):
             return
         if self.align_after_navigation and _adjustment.get_value() > 0:
             self.align_after_navigation = False
@@ -903,129 +983,119 @@ class Pane(Box):
         self.view.handler_unblock(self.cursor_handler)
         self.selected()
 
-    def rebuild_entries(self, restore_path=None, preserve=False):
+    def rebuild_entries(self, restore_path=None, preserve=False, old_entries=None, prepared=None):
         selected = self.selected_model_paths() if preserve else set()
-        if preserve:
-            selected.intersection_update(row[3] for row in self.entries)
-        cursor_path = self.view.get_cursor()[1] if preserve else None
-        cursor_target = self.store[cursor_path][3] if cursor_path is not None else None
         pending_target = self.model_pending_target if preserve else None
-        pending_select = self.model_pending_select if preserve and pending_target is not None else False
-        pending_range = self.model_pending_range if preserve and pending_target is not None else None
+        pending_select = pending_target is not None and self.model_pending_select
+        pending_range = self.model_pending_range if preserve else None
+        old_index = pending_target if pending_target is not None else self.cursor_logical()
+        old_entries = self.entries if old_entries is None else old_entries
+        previous_top = self.visible_top() if preserve else 0
+        indexes = {row[3]: index for index, row in enumerate(self.entries)}
+        selected.intersection_update(indexes)
+        if pending_range is not None:
+            first, last = pending_range
+            selected.update(row[3] for row in old_entries[first:last + 1] if row[3] in indexes)
         if pending_select:
             selected.clear()
+
+        index = indexes.get(restore_path)
+        if index is None and preserve and old_index is not None:
+            # Keep the item under the cursor, or the next surviving item if it was removed.
+            index = next((indexes[old_entries[i][3]] for i in range(old_index, len(old_entries))
+                          if old_entries[i][3] in indexes), None)
+            if index is None:
+                index = next((indexes[old_entries[i][3]] for i in range(old_index - 1, -1, -1)
+                              if old_entries[i][1] != ".." and old_entries[i][3] in indexes), None)
+            if index is None and self.entries:
+                index = min(old_index, len(self.entries) - 1)
+        index = 0 if index is None else index
+
         self.stop_model_fill()
-        previous_top = self.visible_top() if preserve else 0
         self.capacity = self.visible_capacity()
+        if prepared is not None:
+            self.model_layout_target = (index, None)
         self.view.handler_block(self.cursor_handler)
-        self.store = Gtk.ListStore(str, str, str, str, str)
-        self.view.set_model(self.store)
-        self.logical_to_stores.clear()
-        self.store_to_logical.clear()
-        self.path_to_stores.clear()
+        self.install_model(prepared if prepared is not None else _FileListModel(self.entries, self.capacity))
         self.unloaded_selected_paths = selected.copy()
-        self.model_next_start = 0
         self.model_pending_target = None
-        self.model_pending_select = pending_select
-        self.model_pending_range = pending_range
-        if self.entries:
+        self.model_pending_select = False
+        self.model_pending_range = None
+        if prepared is not None:
+            for entry_path in selected:
+                position = self.path_to_stores[entry_path][0]
+                self.view.select_path(Gtk.TreePath.new_from_indices([position]))
+            self.unloaded_selected_paths.clear()
+        elif self.entries:
             self.append_model_page()
             if len(self.entries) <= 256:
                 while self.model_next_start < self.model_rows():
                     self.append_model_page()
         if self.entries:
-            restored = next((i for i, row in enumerate(self.entries) if row[3] == restore_path), None)
-            kept = next((i for i, row in enumerate(self.entries)
-                         if cursor_target is not None and row[3] == cursor_target), None)
-            index = (pending_target if pending_target is not None else
-                     restored if restored is not None else kept if kept is not None else 0)
-            self.model_pending_target = index if index not in self.logical_to_stores else None
-            if self.model_pending_target is not None and pending_target is None:
+            visible_index = index
+            if index not in self.logical_to_stores:
+                self.model_pending_target = index
                 self.model_pending_select = not selected
-            visible_index = index if self.model_pending_target is None else 0
-            path = Gtk.TreePath.new_from_indices([self.store_position(visible_index)])
-            self.view.set_cursor(path, None, False)
+                visible_index = 0
+            desired_top = self.top_for_cursor(visible_index, previous_top)
+            position = self.store_position(visible_index, desired_top)
+            self.view.set_cursor(Gtk.TreePath.new_from_indices([position]), None, False)
             if not selected:
-                self.select_logical(visible_index)
+                self.select_logical(visible_index, desired_top)
             self.selection_anchor = visible_index
-            if self.scroll_snap_source:
-                GLib.source_remove(self.scroll_snap_source)
-                self.scroll_snap_source = 0
-            self.navigation_align_serial += 1
-            self.align_after_navigation = True
-            self.view.queue_resize()
-            self.scroll.queue_resize()
-            desired_top = min(previous_top, self.max_top()) if preserve else min(
-                self.max_top(), max(0, visible_index - 2 * self.capacity + 1))
-            self.scroll.get_vadjustment().set_value(desired_top * self.item_pitch())
-            GLib.timeout_add(200, self.clear_navigation_alignment, self.navigation_align_serial)
+            self.align_model(visible_index, desired_top,
+                             settle=prepared is not None or preserve and self.model_pending_target is None)
+        else:
+            self.model_layout_target = None
         self.view.handler_unblock(self.cursor_handler)
         self.scroll_overlay.drawing_area.queue_draw()
         if self is self.window.active:
             self.selected()
         if self.model_next_start < self.model_rows():
-            self.staging_store = Gtk.ListStore(str, str, str, str, str)
-            self.staging_next_start = 0
-            self.staging_logical_to_stores = {}
-            self.staging_store_to_logical = {}
-            self.staging_path_to_stores = {}
+            self.staging_model = _FileListModel(self.entries, self.capacity)
             self.model_fill_source = GLib.timeout_add(5, self.fill_model_page)
         if not self.geometry_measured and len(self.entries) > 2:
             self.geometry_attempts = 0
             GLib.timeout_add(30, self.measure_item_geometry)
 
+    def install_model(self, model):
+        self.file_model = model
+        self.store = model.store
+        self.logical_to_stores = model.logical_to_stores
+        self.store_to_logical = model.store_to_logical
+        self.path_to_stores = model.path_to_stores
+        self.view.set_model(self.store)
+
     def stop_model_fill(self):
         if self.model_fill_source:
             GLib.source_remove(self.model_fill_source)
             self.model_fill_source = 0
-        self.staging_store = None
+        self.staging_model = None
         self.model_layout_target = None
 
-    def append_model_page(self, staging=False):
-        start = self.staging_next_start if staging else self.model_next_start
-        total_rows = self.model_rows()
-        if start >= total_rows:
-            return
-        store = self.staging_store if staging else self.store
-        logical_to_stores = self.staging_logical_to_stores if staging else self.logical_to_stores
-        store_to_logical = self.staging_store_to_logical if staging else self.store_to_logical
-        path_to_stores = self.staging_path_to_stores if staging else self.path_to_stores
-        empty = ["", "", "", "", ""]
-        end = min(total_rows, start + self.capacity * (2 if staging else 1))
-        for row in range(start, end):
-            for logical in (row, row + self.capacity):
-                position = len(store)
-                if logical < len(self.entries):
-                    entry = self.entries[logical]
-                    store.append(entry)
-                    logical_to_stores.setdefault(logical, []).append(position)
-                    store_to_logical[position] = logical
-                    path_to_stores.setdefault(entry[3], []).append(position)
-                    if not staging and (entry[3] in self.unloaded_selected_paths or
-                            self.model_pending_range is not None and
-                            self.model_pending_range[0] <= logical <= self.model_pending_range[1]):
-                        # Once the row is loaded, its selection lives in the view.
-                        self.unloaded_selected_paths.discard(entry[3])
-                        if not any(self.view.path_is_selected(Gtk.TreePath.new_from_indices([existing]))
-                                   for existing in path_to_stores[entry[3]][:-1]):
-                            self.view.select_path(Gtk.TreePath.new_from_indices([position]))
-                else:
-                    store.append(empty)
-        if end == total_rows and len(self.entries) > 2 * self.capacity:
-            store.append(empty)
-            store.append(empty)
-        if staging:
-            self.staging_next_start = end
-        else:
-            self.model_next_start = end
-            self.scroll_overlay.drawing_area.queue_draw()
+    def append_model_page(self):
+        start = len(self.store)
+        self.file_model.append_rows(self.capacity)
+        for position in range(start, len(self.store)):
+            logical = self.store_to_logical.get(position)
+            if logical is None:
+                continue
+            key = self.entries[logical][3]
+            if (key in self.unloaded_selected_paths or self.model_pending_range is not None
+                    and self.model_pending_range[0] <= logical <= self.model_pending_range[1]):
+                self.unloaded_selected_paths.discard(key)
+                if not any(self.view.path_is_selected(Gtk.TreePath.new_from_indices([existing]))
+                           for existing in self.path_to_stores[key] if existing != position):
+                    self.view.select_path(Gtk.TreePath.new_from_indices([position]))
+        self.scroll_overlay.drawing_area.queue_draw()
 
     def fill_model_page(self):
-        if self.staging_store is None:
+        model = self.staging_model
+        if model is None:
             self.model_fill_source = 0
             return False
-        self.append_model_page(staging=True)
-        if self.staging_next_start < self.model_rows():
+        model.append_rows(2 * self.capacity)
+        if model.next_row < model.rows:
             return True
         self.model_fill_source = 0
         self.finish_model_fill()
@@ -1036,6 +1106,7 @@ class Pane(Box):
                       and self.window.get_focus() is self.view)
         current = self.cursor_logical()
         target = self.model_pending_target if self.model_pending_target is not None else current
+        previous_top = self.visible_top()
         selected = self.selected_model_paths()
         if self.model_pending_range is not None:
             first, last = self.model_pending_range
@@ -1045,31 +1116,24 @@ class Pane(Box):
         elif not selected and target is not None:
             selected = {self.entries[target][3]}
         self.view.handler_block(self.cursor_handler)
-        self.view.set_model(self.staging_store)
-        self.store = self.staging_store
-        self.logical_to_stores = self.staging_logical_to_stores
-        self.store_to_logical = self.staging_store_to_logical
-        self.path_to_stores = self.staging_path_to_stores
-        self.staging_store = None
-        self.model_next_start = self.model_rows()
-        self.scroll_overlay.drawing_area.queue_draw()
         if target is not None:
-            path = Gtk.TreePath.new_from_indices([self.store_position(target)])
+            self.model_layout_target = (target, None)
+        self.install_model(self.staging_model)
+        self.staging_model = None
+        self.scroll_overlay.drawing_area.queue_draw()
+        desired_top = self.top_for_cursor(target, previous_top) if target is not None else previous_top
+        if target is not None:
+            path = Gtk.TreePath.new_from_indices([self.store_position(target, desired_top)])
             self.view.set_cursor(path, None, False)
             self.selection_anchor = target
         for entry_path in selected:
             positions = self.path_to_stores.get(entry_path, ())
             logical = self.store_to_logical.get(positions[0]) if positions else None
-            position = self.store_position(logical) if logical is not None else None
+            position = self.store_position(logical, desired_top) if logical is not None else None
             if position is not None:
                 self.view.select_path(Gtk.TreePath.new_from_indices([position]))
         if target is not None:
-            self.view.queue_resize()
-            self.scroll.queue_resize()
-            desired_top = min(self.max_top(), max(0, target - 2 * self.capacity + 1))
-            self.model_layout_target = target
-            self.scroll.get_vadjustment().set_value(desired_top * self.item_pitch())
-            GLib.timeout_add(30, self.align_filled_model, self.store, target, desired_top, 0)
+            self.align_model(target, desired_top)
         self.model_pending_target = None
         self.model_pending_select = False
         self.model_pending_range = None
@@ -1080,8 +1144,23 @@ class Pane(Box):
         if self is self.window.active:
             self.selected()
 
+    def align_model(self, target, top, *, settle=True):
+        if self.scroll_snap_source:
+            GLib.source_remove(self.scroll_snap_source)
+            self.scroll_snap_source = 0
+        self.view.queue_resize()
+        self.scroll.queue_resize()
+        if settle:
+            self.model_layout_target = (target, top)
+            GLib.timeout_add(30, self.align_filled_model, self.store, target, top, 0)
+        else:
+            self.navigation_align_serial += 1
+            self.align_after_navigation = True
+            GLib.timeout_add(200, self.clear_navigation_alignment, self.navigation_align_serial)
+        self.scroll.get_vadjustment().set_value(top * self.item_pitch())
+
     def align_filled_model(self, store, target, desired_top, attempts):
-        if self.store is not store or self.model_layout_target != target:
+        if self.store is not store or self.model_layout_target != (target, desired_top):
             return False
         adjustment = self.scroll.get_vadjustment()
         desired = desired_top * self.item_pitch()
@@ -1100,6 +1179,8 @@ class Pane(Box):
             self.view.handler_unblock(self.cursor_handler)
             self.view.scroll_to_path(path, False, 0.0, 0.0)
         self.model_layout_target = None
+        if self is self.window.active:
+            self.selected()
         return False
 
     def measure_item_geometry(self):
@@ -1228,16 +1309,13 @@ class Pane(Box):
             selected_rows = [path.get_indices()[0] for path in self.view.get_selected_items()]
             selected_logicals = {self.store_to_logical[row] for row in selected_rows
                                  if row in self.store_to_logical}
-            visible_selected = {self.store_to_logical[row] for row in selected_rows
-                                if row in self.store_to_logical and top <= row // 2 < top + self.capacity}
-            keep = (selected_logicals - visible) | visible_selected
             cursor_path = self.view.get_cursor()[1]
             cursor_row = cursor_path.get_indices()[0] if cursor_path is not None else None
             self.view.handler_block(self.cursor_handler)
             for logical in visible | selected_logicals:
                 positions = self.logical_to_stores.get(logical, ())
                 preferred = (cursor_row if cursor_row in positions else
-                             self.store_position(logical, top)) if logical in keep else None
+                             self.store_position(logical, top)) if logical in selected_logicals else None
                 for position in positions:
                     path = Gtk.TreePath.new_from_indices([position])
                     if position == preferred:
@@ -1252,6 +1330,7 @@ class Pane(Box):
             self.model_pending_range = None
         if _:
             self.pending_restore_path = None
+            self.model_layout_target = None
         logical = self.cursor_logical()
         if logical is not None:
             self.selection_anchor = logical

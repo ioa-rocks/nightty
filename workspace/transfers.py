@@ -104,9 +104,7 @@ class FileOperations:
                 if not dialog.get_visible():
                     return
                 dialog.destroy()
-                if pane.path == folder:
-                    pane.navigate(folder, selected_name=name)
-                    (pane.gallery.flow if self.window.mode == "gallery" else pane.view).grab_focus()
+                self.refresh_affected_panes([folder])
 
             def failed(exc):
                 nonlocal creating
@@ -147,13 +145,6 @@ class FileOperations:
         if not sources:
             self.window.status.set_text("Select a file or mark files to delete (Insert or Ctrl+T).")
             return
-        source_names = {str(source) for source in sources}
-        positions = [index for index, row in enumerate(pane.entries) if row[3] in source_names]
-        after = next((row[1] for row in pane.entries[max(positions, default=-1) + 1:]
-                      if row[3] not in source_names), None)
-        before = next((row[1] for row in reversed(pane.entries[:min(positions, default=0)])
-                       if row[3] not in source_names), None)
-        restore_name = after or before
         dialog = Gtk.Window(transient_for=self.window, modal=True)
         dialog.set_title("Delete")
         dialog.set_decorated(False)
@@ -188,8 +179,6 @@ class FileOperations:
         def begin():
             dialog.destroy()
             job = Deletion(sources)
-            job.source_pane_index = pane.index
-            job.restore_name = restore_name
             self.jobs.append(job)
             self.pool.submit(job.run)
             self.show_delete_progress(job)
@@ -571,9 +560,12 @@ class FileOperations:
         job = Transfer(sources, destination, target_name=target_name, operation=operation,
                        interactive=True)
         job.background = background
+        job.requested_destination = destination
         if operation == "copy" and source_pane is not None:
+            query = ((source_pane.results_query, source_pane.results_scope)
+                     if source_pane.results_active else None)
             job.copy_cursor_origin = (source_pane, self.window.shells.browser_state_tab,
-                                      source_pane.generation, source_pane.cursor_entry_path())
+                                      source_pane.path, query, source_pane.cursor_entry_path())
         self.jobs.append(job)
         self.pool.submit(job.run)
         self.window.status.set_text(f"{operation.title()} queued; you can keep navigating.")
@@ -591,9 +583,11 @@ class FileOperations:
         if origin is None:
             return
         job.copy_cursor_origin = None
-        pane, tab, generation, cursor_path = origin
+        pane, tab, folder, query, cursor_path = origin
+        current_query = (pane.results_query, pane.results_scope) if pane.results_active else None
         if (job.status != "completed" or (job.skipped and not job.files)
-                or self.window.shells.browser_state_tab is not tab or pane.generation != generation
+                or self.window.shells.browser_state_tab is not tab or pane.path != folder
+                or query != current_query
                 or pane.content_stack.get_visible_child_name() != "files"
                 or pane.cursor_entry_path() != cursor_path):
             return
@@ -602,7 +596,19 @@ class FileOperations:
                      if pane.entries[index][3] in sources), None)
         if last is not None:
             next_row = min(last + 1, len(pane.entries) - 1)
-            pane.focus_file_path(pane.entries[next_row][3], select_only=True)
+            if not any(row[3] == cursor_path for row in pane.entries[next_row:]):
+                pane.focus_file_path(pane.entries[next_row][3], select_only=True)
+
+    def refresh_affected_panes(self, folders, changed_sources=()):
+        folders = {Path(os.path.abspath(folder)) for folder in folders}
+        changed = folders.union(changed_sources)
+        for pane in self.window.panes:
+            directory = Path(os.path.abspath(pane.path))
+            if pane.results_active:
+                if pane.results_scope == "indexed" or any(path.is_relative_to(directory) for path in changed):
+                    pane.refresh()
+            elif directory in folders:
+                pane.refresh()
 
     def update(self):
         running = self.running()
@@ -627,28 +633,10 @@ class FileOperations:
                     if display is not None:
                         display.beep()
                         GLib.timeout_add(180, lambda: (display.beep(), False)[1])
-                for pane in self.window.panes:
-                    if pane.results_active:
-                        changed_tree = ((job.operation != "copy" and
-                                         any(Path(source).is_relative_to(pane.path)
-                                             for source in job.sources))
-                                        or (job.destination is not None and
-                                            Path(job.destination).is_relative_to(pane.path)))
-                        if pane.results_scope == "indexed" or changed_tree:
-                            self.window.repeat_find(pane)
-                        continue
-                    refresh_paths = [job.destination] if job.destination is not None else []
-                    if job.operation in {"move", "delete"}:
-                        refresh_paths.extend(Path(source).parent for source in job.sources)
-                    if any(os.path.abspath(os.fspath(pane.path)) == os.path.abspath(os.fspath(path))
-                           for path in refresh_paths):
-                        if job.operation == "copy":
-                            pane.refresh()
-                            continue
-                        selected_name = (getattr(job, "restore_name", None)
-                                         if job.operation == "delete" and pane.index == job.source_pane_index
-                                         else None)
-                        pane.navigate(pane.path, selected_name=selected_name)
+                folders = [job.destination, job.requested_destination] if job.destination is not None else []
+                changed_sources = [Path(source) for source in job.sources] if job.operation in {"move", "delete"} else []
+                folders.extend(source.parent for source in changed_sources)
+                self.refresh_affected_panes(folders, changed_sources)
                 if self.window.mode != "files":
                     unit = "items" if job.operation == "delete" else "files"
                     self.window.status.set_text(f"{job.operation.title()} {job.status}: {job.files} {unit}, {format_size(job.bytes)}" + (f" · {job.error}" if job.error else ""))

@@ -1207,6 +1207,7 @@ class Window(Gtk.ApplicationWindow):
         serial, cancellation = pane.begin_results(query, scope, preserve_marks, focus=reveal)
         requested_created = pane.sort_key == "created"
         batches = queue.SimpleQueue()
+        matches = []
         search_finished = False
 
         def drain():
@@ -1215,11 +1216,12 @@ class Window(Gtk.ApplicationWindow):
             changed = False
             while True:
                 try:
-                    pane.results_matches.extend(batches.get_nowait())
+                    matches.extend(batches.get_nowait())
                     changed = True
                 except queue.Empty:
                     break
-            if changed:
+            if changed and not preserve_marks:
+                pane.results_matches = matches
                 pane.show_result_rows(loading=True)
             return True
 
@@ -1232,7 +1234,8 @@ class Window(Gtk.ApplicationWindow):
             drain()
             search_finished = True
             pane.results_created_loaded = requested_created
-            pane.show_result_rows(outcome=outcome)
+            pane.results_matches = matches
+            pane.show_result_rows(outcome=outcome, keep_position=preserve_marks)
 
         def failed(exc):
             nonlocal search_finished
@@ -1241,7 +1244,7 @@ class Window(Gtk.ApplicationWindow):
             drain()
             search_finished = True
             if not isinstance(exc, SearchCancelled):
-                pane.show_result_rows(error=str(exc))
+                pane.show_result_rows(error=str(exc), keep_position=preserve_marks)
 
         self.async_call(lambda: find_names(query, pane.path, scope, pane.hidden, batches.put,
                                            cancellation.is_set,
@@ -1587,7 +1590,7 @@ class Window(Gtk.ApplicationWindow):
             self.add_favourite()
         elif ctrl and key.lower() == "h":
             self.active.hidden = not self.active.hidden
-            self.active.navigate(self.active.path)
+            self.active.refresh()
         elif alt and key == "Up":
             self.active.up()
         elif (key in {"Tab", "ISO_Left_Tab"} and self.mode == "files" and not terminal_focus

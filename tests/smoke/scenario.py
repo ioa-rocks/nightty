@@ -515,6 +515,97 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert pane.current_path() == child / "note-07.txt", pane.current_path()
                     assert destination_pane.current_path() == output / "draft.md", destination_pane.current_path()
                     checks.append("copying marked files keeps the next source row and the destination cursor")
+                    pane.navigate(bulk)
+                    step["number"] = 62
+                    return True
+                if controls_only and step["number"] == 62:
+                    pane = window.panes[0]
+                    if "loading" in pane.count.get_text().lower() or pane.model_fill_source:
+                        return True
+                    pane.focus_file_path(bulk / "program-0750")
+                    step["number"] = 63
+                    return True
+                if controls_only and step["number"] == 63:
+                    pane = window.panes[0]
+                    if pane.visible_top() < 500:
+                        return True
+                    from workspace import pane as pane_module
+                    original_listing = pane_module.directory_entries
+                    listing_started = threading.Event()
+                    step["copy_listing_started"] = listing_started
+
+                    def delayed_refresh(folder, *args, **kwargs):
+                        if folder == bulk:
+                            listing_started.set()
+                            slow_continue.wait(5)
+                        return original_listing(folder, *args, **kwargs)
+
+                    listing_patch = patch.object(pane_module, "directory_entries", delayed_refresh)
+                    listing_patch.start()
+                    step["copy_listing_patch"] = listing_patch
+                    dialog = window.operations.copy(same_folder=True)
+                    fields = widget_children(dialog.get_child())[1]
+                    destination = widget_children(fields)[3]
+                    destination.set_text(str(bulk / "program-0750-copy"))
+                    destination.emit("activate")
+                    step["number"] = 64
+                    return True
+                if controls_only and step["number"] == 64:
+                    pane = window.panes[0]
+                    if not step["copy_listing_started"].is_set():
+                        return True
+                    if "copy_loading_checked" not in step:
+                        step["copy_loading_checked"] = True
+                        return True
+                    assert pane.current_path() == bulk / "program-0751", pane.current_path()
+                    assert pane.visible_top() > 500, pane.visible_top()
+                    step["copy_scroll_top"] = pane.visible_top()
+                    step.pop("copy_listing_patch").stop()
+                    slow_continue.set()
+                    step["number"] = 65
+                    return True
+                if controls_only and step["number"] == 65:
+                    pane = window.panes[0]
+                    if "loading" in pane.count.get_text().lower() or pane.model_layout_target is not None:
+                        return True
+                    assert str(bulk / "program-0750-copy") in pane.path_to_stores
+                    assert pane.current_path() == bulk / "program-0751", pane.current_path()
+                    assert abs(pane.visible_top() - step["copy_scroll_top"]) <= 2, pane.visible_top()
+                    checks.append("slow single-file copy keeps the cursor and viewport through a large refresh")
+                    dialog = window.operations.move()
+                    dialog.get_default_widget().emit("clicked")
+                    step["number"] = 66
+                    return True
+                if controls_only and step["number"] == 66:
+                    pane, destination_pane = window.panes
+                    if str(output / "program-0751") not in destination_pane.path_to_stores:
+                        return True
+                    if str(bulk / "program-0751") in pane.path_to_stores:
+                        return True
+                    assert pane.current_path() == bulk / "program-0752", pane.current_path()
+                    assert destination_pane.current_path() == output / "draft.md"
+                    dialog = window.operations.delete()
+                    dialog.get_default_widget().emit("clicked")
+                    step["number"] = 67
+                    return True
+                if controls_only and step["number"] == 67:
+                    pane = window.panes[0]
+                    if str(bulk / "program-0752") in pane.path_to_stores:
+                        return True
+                    assert pane.current_path() == bulk / "program-0753", pane.current_path()
+                    checks.append("move and delete keep a nearby source row")
+                    dialog = window.operations.create_directory()
+                    fields = widget_children(dialog.get_child())[1]
+                    widget_children(fields)[3].set_text("new-folder")
+                    dialog.get_default_widget().emit("clicked")
+                    step["number"] = 68
+                    return True
+                if controls_only and step["number"] == 68:
+                    pane = window.panes[0]
+                    if str(bulk / "new-folder") not in pane.path_to_stores:
+                        return True
+                    assert pane.current_path() == bulk / "program-0753", pane.current_path()
+                    checks.append("creating a directory keeps the current source item")
                     pane.navigate(child)
                     while pane.path != Path("/"):
                         pane.up()
@@ -1886,6 +1977,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
         GLib.timeout_add(150, run)
         app.run([sys.argv[0]])
         slow_continue.set()
+        if "copy_listing_patch" in step:
+            step["copy_listing_patch"].stop()
         if app.window is not None:
             for job in app.window.operations.jobs:
                 job.cancel.set()

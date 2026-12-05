@@ -206,7 +206,8 @@ without moving. A line closes each file list. Each pane's two-row footer shows o
 selected file's details or the selected count and size, then that pane's folder,
 entry count and available filesystem space. The command line below uses a
 `user@host:path$` prompt. F5 copies marked entries, or the current entry when
-nothing is marked; F6 moves them. Gallery uses its own selection. Both dialogs
+nothing is marked, and advances the Files cursor past the copied entries. F6
+moves the entries. Gallery uses its own selection. Both dialogs
 show the source and an editable destination, with Yes, Background and Cancel.
 Yes shows progress with Switch to Background and Cancel, then closes on success.
 Shift+F5 suggests the
@@ -226,7 +227,8 @@ cooperative. Background failures ring the desktop bell and leave an alert on the
 transfer button until the transfer panel is opened. Transfer progress is desktop
 operation state, separate from project tasks.
 
-F7 creates a new directory in the active pane and selects it after refresh.
+F7 creates a new directory in the active pane. Folder refreshes keep the cursor
+on the current item or the nearest surviving item after a move or deletion.
 F8 permanently deletes marked entries, or the current entry when nothing is
 marked. Its red confirmation states that selected directories are removed
 recursively. Deletion starts without scanning the tree for totals; the progress

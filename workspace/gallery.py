@@ -368,16 +368,20 @@ class Gallery:
         flow = self.flow
         old_children = widget_children(flow)
         focus = self.window.get_focus()
-        focused_path = focus.file_path if focus in old_children and hasattr(focus, "file_path") else None
+        focused = flow.get_focus_child() if same_folder else None
+        focused_path = getattr(focused, "file_path", None)
         should_focus_gallery = (self.pane is self.window.active and self.window.mode == "gallery"
                                 and (not same_folder or focus is flow or focus in old_children))
         flow.set_min_children_per_line(self.columns)
         flow.set_max_children_per_line(self.columns)
         path = self.pane.path
-        selected_gallery = ([child.file_path for child in flow.get_selected_children()
-                             if hasattr(child, "file_path")]
-                            if same_folder else [])
-        restore_paths = set(selected_gallery) if selected_gallery else set(self.pane.selected_paths())
+        selected_gallery = [child for child in flow.get_selected_children()
+                            if same_folder and hasattr(child, "file_path")]
+        restore_paths = ({child.file_path for child in selected_gallery}
+                         if selected_gallery else set(self.pane.selected_paths()))
+        previous_index = getattr(focused, "gallery_index", None)
+        if previous_index is None and selected_gallery:
+            previous_index = min(child.gallery_index for child in selected_gallery)
         self.displayed_path = path
         self.children_by_logical = []
         self.replicas_by_logical = {}
@@ -403,6 +407,8 @@ class Gallery:
             entries += [(name, directory, size, path / name, False)
                         for name, directory, _symlink, size, _executable, _modified, _created in rows]
             restore_paths.intersection_update(entry[3] for entry in entries)
+            if not restore_paths and entries and previous_index is not None:
+                restore_paths.add(entries[min(previous_index, len(entries) - 1)][3])
             self.children_by_logical = [None] * len(entries)
             ordered = []
             total_rows = (min(len(entries), max(self.capacity,
