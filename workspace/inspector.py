@@ -18,10 +18,12 @@ def page_colors(path, page):
 
 
 class Inspector:
-    def __init__(self, window):
+    def __init__(self, window, return_mode):
         self.window = window
+        self.return_mode = return_mode
         self.path = self.page = self.edit_file = None
         self.editing = self.saving = self.loading_page = self.directory = False
+        self.after_save = None
         self.serial = self.color_serial = self.color_timer = 0
         self.color_tags = {}
         self.widget = Box(orientation=Gtk.Orientation.VERTICAL)
@@ -96,8 +98,10 @@ class Inspector:
     def dirty(self):
         return self.edit_file is not None and self.buffer.get_modified()
 
-    def can_leave(self, action):
+    def can_leave(self, action, *, wait_for_save=False):
         if self.saving:
+            if wait_for_save:
+                self.after_save = action
             return False
         if not self.dirty:
             return True
@@ -132,8 +136,6 @@ class Inspector:
         self.status.set_text("Loading…")
         self.set_document("")
         self.update_buttons()
-        self.window.set_mode("inspect")
-        self.document.grab_focus()
 
         def read():
             kind, result, details = (read_editor(path) if editing
@@ -195,7 +197,7 @@ class Inspector:
             self.document.set_cursor_visible(editable)
             self.preview_stack.set_visible_child_name("text")
             self.scroll_document(at_end)
-            self.document.grab_focus()
+            self.focus_document()
 
         if colors:
             status = self.status.get_text()
@@ -208,6 +210,10 @@ class Inspector:
             self.apply_colors(self.color_serial, colors, highlighted)
         else:
             reveal()
+
+    def focus_document(self):
+        if self.document.get_mapped():
+            self.document.grab_focus()
 
     def scroll_document(self, at_end):
         where = self.buffer.get_end_iter() if at_end else self.buffer.get_start_iter()
@@ -257,7 +263,10 @@ class Inspector:
             self.saving = False
             self.document.set_editable(True)
             self.update_buttons()
-            self.document.grab_focus()
+            self.focus_document()
+            action, self.after_save = self.after_save, None
+            if action is not None:
+                action()
 
         def saved(result):
             etag, version, details = result
@@ -266,7 +275,6 @@ class Inspector:
             if details is not None:
                 self.details.set_text("\n".join(details))
             self.status.set_text("Saved")
-            finish()
             paths = {edit_file.path, edit_file.target}
             for pane in self.window.panes:
                 if pane.results_active:
@@ -275,6 +283,7 @@ class Inspector:
                     affected = any(path.parent == pane.path for path in paths)
                 if affected:
                     pane.refresh()
+            finish()
 
         def failed(exc):
             self.status.set_text(f"Could not save. {exc}")

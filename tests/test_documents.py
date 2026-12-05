@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from workspace.documents import (
     EDIT_MAX_BYTES,
@@ -66,6 +68,30 @@ class DocumentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed on disk"):
             edit.save("local changes")
         self.assertEqual(path.read_text(), "a newer version")
+
+    def test_concurrent_editors_cannot_both_save_the_same_version(self):
+        path = self.root / "shared.txt"
+        path.write_text("first version")
+        _, first = read_editable(path, path.stat())
+        _, second = read_editable(path, path.stat())
+        start = Barrier(2)
+
+        def save(editor, content):
+            start.wait(timeout=5)
+            try:
+                editor.save(content)
+            except ValueError as exc:
+                self.assertIn("changed on disk", str(exc))
+                return None
+            return content
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = [pool.submit(save, editor, line * 20000)
+                       for editor, line in ((first, "first draft\n"), (second, "second draft\n"))]
+            results = [result.result() for result in pending]
+
+        self.assertEqual(results.count(None), 1)
+        self.assertIn(path.read_text(), results)
 
     @unittest.skipIf(get_lexer_for_filename is None, "Pygments is not installed")
     def test_highlights_embedded_code_and_skips_large_text(self):

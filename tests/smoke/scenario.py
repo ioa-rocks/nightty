@@ -1123,6 +1123,39 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert pane.view.path_is_selected(pane.view.get_cursor()[1])
                     checks.append("Ctrl+PageUp and Ctrl+PageDown retain each tab's view")
                     checks.append("switching tabs keeps a single file highlight after a layout rebuild")
+                    window.preview(child / "README.md")
+                    step["number"] = 6.3
+                elif number == 6.3:
+                    viewer = window.inspector
+                    if viewer.page is None or not viewer.document.get_mapped():
+                        return True
+                    step["viewer"] = viewer
+                    window.shells.terminals[0][0].workspace_tab_button.emit("clicked")
+                    assert window.mode == "project"
+                    window.preview(child / "README.md", editing=True)
+                    step["number"] = 6.4
+                elif number == 6.4:
+                    editor = window.inspector
+                    if not editor.document.get_editable():
+                        return True
+                    buffer = editor.buffer
+                    buffer.insert_at_cursor("Unsaved draft\n")
+                    assert editor.dirty and buffer.get_can_undo()
+                    assert window.shells.top_tab_shortcut("Page_Down", Gdk.ModifierType.CONTROL_MASK)
+                    assert window.mode == "inspect" and window.inspector is step["viewer"]
+                    assert not window.inspector.document.get_editable()
+                    assert window.shells.top_tab_shortcut("Page_Up", Gdk.ModifierType.CONTROL_MASK)
+                    assert window.mode == "inspect" and window.inspector is editor
+                    assert editor.dirty and buffer.get_can_undo()
+                    assert buffer.get_text(*buffer.get_bounds(), True).startswith("Unsaved draft\n")
+                    buffer.undo()
+                    assert not editor.dirty
+                    window.close_inspector()
+                    assert window.mode == "project"
+                    window.shells.select(1)
+                    window.close_inspector()
+                    assert window.mode == "files"
+                    checks.append("each tab keeps its viewer or editor, including the unsaved buffer and undo history")
                     window.operations.show_jobs()
                     assert window.operations.popover.get_visible()
                     assert "COMPLETED" in window.operations.jobs_label.get_text()

@@ -40,20 +40,16 @@ class ShellTabs:
             return
         target = self.terminals[index][0]
         previous = self.current
-        if self.window.mode == "inspect":
-            if previous is target:
-                return
-            if not self.window.inspector.can_leave(lambda: self.select(target.workspace_page_index)):
-                return
         if previous is not None and previous is not target:
-            previous.workspace_mode = self.window.inspector_return_mode if self.window.mode == "inspect" else self.window.mode
             if self.browser_state_tab is previous:
                 previous.workspace_browser = self.capture_browser_state()
         self.current = target
         self.notebook.set_current_page(index)
         self.restoring = True
         try:
-            if previous is not target and target.workspace_mode in {"files", "gallery"}:
+            browser_mode = (target.workspace_inspector.return_mode if target.workspace_mode == "inspect"
+                            else target.workspace_mode)
+            if previous is not target and browser_mode in {"files", "gallery"}:
                 self.restore_browser_state(target.workspace_browser)
                 if self.window.panes:
                     self.browser_state_tab = target
@@ -183,8 +179,6 @@ class ShellTabs:
             return False
 
     def new(self, command=None, reveal=True):
-        if reveal and not self.window.inspector.can_leave(lambda: self.new(command, reveal)):
-            return
         terminal = Vte.Terminal()
         terminal.set_scrollback_lines(20000)
         terminal.set_allow_hyperlink(True)
@@ -223,6 +217,7 @@ class ShellTabs:
         terminal.workspace_exited = False
         terminal.workspace_pending = []
         terminal.workspace_mode = "console"
+        terminal.workspace_inspector = None
         terminal.workspace_output_return_mode = "files"
         terminal.workspace_project_return_mode = "files"
         terminal.workspace_browser = (self.capture_browser_state()
@@ -330,6 +325,7 @@ class ShellTabs:
                       if candidate is terminal), None)
         if index is None:
             return
+        inspector = terminal.workspace_inspector
         pid = self.terminals[index][1]
         if pid and not force:
             def end_process():
@@ -340,13 +336,13 @@ class ShellTabs:
                 self.close(terminal, force=True)
 
             def approved():
-                if terminal is not self.current or self.window.inspector.can_leave(end_process):
+                if inspector is None or inspector.can_leave(end_process, wait_for_save=True):
                     end_process()
 
             confirm(self.window, "Close this terminal tab and end its process?", None, approved)
             return
-        if terminal is self.current and not self.window.inspector.can_leave(
-                lambda: self.close(terminal, force, from_shell_exit)):
+        if inspector is not None and not inspector.can_leave(
+                lambda: self.close(terminal, force, from_shell_exit), wait_for_save=True):
             return
         terminal.workspace_closed = True
         was_active = terminal is self.current
@@ -355,6 +351,7 @@ class ShellTabs:
         self.notebook.remove_page(index)
         self.tab_bar.remove(terminal.workspace_tab_group)
         self.terminals.pop(index)
+        self.window.remove_inspector(terminal)
         for number, (remaining, _pid) in enumerate(self.terminals):
             remaining.workspace_page_index = number
         if was_active:

@@ -40,6 +40,11 @@ class Window(Gtk.ApplicationWindow):
             return pane.status
         return self.global_status
 
+    @property
+    def inspector(self):
+        terminal = self.shells.current
+        return terminal.workspace_inspector if terminal is not None else None
+
     def __init__(self, app, args, state, client=None):
         super().__init__(application=app, title="Nightty")
         self.set_icon_name("pw.blackbird.SurfaceWorkspace")
@@ -55,7 +60,6 @@ class Window(Gtk.ApplicationWindow):
         self.project_context_path = None
         self.selection, self.mode = None, "files"
         self.quick_enabled, self.quick_serial = False, 0
-        self.inspector_return_mode = "files"
         self.agent_panel = AgentPanel(self, client or Agents(args.backend))
         self.command_history = []
         self.command_history_index = None
@@ -139,8 +143,8 @@ class Window(Gtk.ApplicationWindow):
         self.project_tabs.connect("switch-page", lambda _n, _p, number: self.agent_panel.refresh() if number == 2 else None)
         self.stack.add_named(project, "project")
 
-        self.inspector = Inspector(self)
-        self.stack.add_named(self.inspector.widget, "inspect")
+        self.inspector_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        self.stack.add_named(self.inspector_stack, "inspect")
 
         self.terminal_box = Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.terminal_box.pack_start(self.shells.notebook, True, True, 0)
@@ -367,8 +371,9 @@ class Window(Gtk.ApplicationWindow):
             css.add_class("top-tab-active") if terminal is self.shells.current else css.remove_class("top-tab-active")
 
     def refresh_tab_label(self, terminal):
-        mode = (self.inspector_return_mode if self.mode == "inspect" else self.mode
-                ) if terminal is self.shells.current else terminal.workspace_mode
+        mode = terminal.workspace_mode
+        if mode == "inspect" and terminal.workspace_inspector is not None:
+            mode = terminal.workspace_inspector.return_mode
         title = ""
         if mode == "console":
             self.shells.update_cwd(terminal)
@@ -928,12 +933,16 @@ class Window(Gtk.ApplicationWindow):
         if mode not in {"files", "project", "console", "gallery", "inspect"}:
             mode = "files"
         previous_mode = self.mode
-        if previous_mode == "inspect" and mode != "inspect":
-            if not self.inspector.can_leave(
+        terminal = self.shells.current
+        inspector = self.inspector
+        return_mode = previous_mode
+        if (previous_mode == "inspect" and mode != "inspect" and inspector is not None
+                and not self.shells.restoring):
+            if not inspector.can_leave(
                     lambda: self.set_mode(mode, preserve_project_return=preserve_project_return)):
                 return
-            self.inspector.clear()
-        terminal = self.shells.current
+            return_mode = inspector.return_mode
+            self.remove_inspector(terminal)
         if (previous_mode == "console" and mode in {"files", "gallery", "project"}
                 and terminal is not None and not self.shells.restoring):
             self.sync_active_pane_to_shell(terminal)
@@ -949,15 +958,12 @@ class Window(Gtk.ApplicationWindow):
                               if self.active is not None else "files")
         if (mode == "project" and previous_mode != "project"
                 and not self.shells.restoring and not preserve_project_return):
-            return_mode = (self.inspector_return_mode if previous_mode == "inspect"
-                           else previous_mode)
             self.project_return_mode = (return_mode if return_mode in {"files", "gallery", "console"}
                                         else "files")
             if terminal is not None:
                 terminal.workspace_project_return_mode = self.project_return_mode
         if mode == "console" and previous_mode != "console" and not self.shells.restoring:
-            self.output_return_mode = (self.inspector_return_mode if previous_mode == "inspect"
-                                       else previous_mode)
+            self.output_return_mode = return_mode
             if terminal is not None:
                 terminal.workspace_output_return_mode = self.output_return_mode
         self.mode = mode
@@ -965,8 +971,10 @@ class Window(Gtk.ApplicationWindow):
             self.status.remove_css_class("footer-marked")
         if mode != "inspect":
             self.state.save(mode=mode)
-            if terminal is not None and not self.shells.restoring:
-                terminal.workspace_mode = mode
+        if terminal is not None and not self.shells.restoring:
+            terminal.workspace_mode = mode
+        if mode == "inspect":
+            self.inspector_stack.set_visible_child(inspector.widget)
         self.stack.set_visible_child_name("files" if mode in {"files", "gallery"} else mode)
         self.command_row.show() if mode in {"files", "gallery"} else self.command_row.hide()
         self.info_box.show() if mode == "project" else self.info_box.hide()
@@ -980,6 +988,8 @@ class Window(Gtk.ApplicationWindow):
                 self.shells.new(reveal=False)
             terminal = self.shells.terminals[self.shells.notebook.get_current_page()][0]
             terminal.grab_focus()
+        elif mode == "inspect":
+            inspector.focus_document()
         else:
             if mode == "files":
                 gallery_target = None
@@ -1092,12 +1102,23 @@ class Window(Gtk.ApplicationWindow):
             path = self.active.current_path() if self.mode == "files" else self.selection
         if path is None:
             return
-        if self.mode != "inspect":
-            self.inspector_return_mode = self.mode
-        self.inspector.open(Path(path), editing=editing)
+        inspector = self.inspector
+        if inspector is None:
+            inspector = Inspector(self, self.mode)
+            self.shells.current.workspace_inspector = inspector
+            self.inspector_stack.add_child(inspector.widget)
+            self.set_mode("inspect")
+        inspector.open(Path(path), editing=editing)
 
     def close_inspector(self):
-        self.set_mode(self.inspector_return_mode)
+        self.set_mode(self.inspector.return_mode)
+
+    def remove_inspector(self, terminal):
+        inspector = terminal.workspace_inspector
+        if inspector is not None:
+            inspector.clear()
+            self.inspector_stack.remove(inspector.widget)
+            terminal.workspace_inspector = None
 
     def open_external(self, path=None):
         if (path is None and self.mode == "files" and self.active.results_active
@@ -1462,18 +1483,23 @@ class Window(Gtk.ApplicationWindow):
         return True
 
     def quit(self, confirmed=False, on_cancel=None):
-        if self.inspector.saving:
+        inspectors = [terminal.workspace_inspector for terminal, _pid in self.shells.terminals
+                      if terminal.workspace_inspector is not None]
+        if any(inspector.saving for inspector in inspectors):
             return False
+        unsaved = [inspector.path.name for inspector in inspectors if inspector.dirty]
         active_terminals = any(pid for _terminal, pid in self.shells.terminals)
         active_jobs = bool(self.operations.running())
-        if (active_terminals or active_jobs or self.inspector.dirty) and not confirmed:
+        if (active_terminals or active_jobs or unsaved) and not confirmed:
             question = ("Quit Nightty and close its terminals?" if active_terminals
                         else "Quit Nightty and cancel unfinished file operations?" if active_jobs
                         else "Quit Nightty?")
             detail = ("Hiding keeps everything running. Quitting closes embedded terminals and cancels "
                       "unfinished file operations. Completed changes are kept.")
-            if self.inspector.dirty:
-                detail += f" Unsaved changes to {self.inspector.path.name} will be discarded."
+            if len(unsaved) == 1:
+                detail += f" Unsaved changes to {unsaved[0]} will be discarded."
+            elif unsaved:
+                detail += f" Unsaved changes in {len(unsaved)} tabs will be discarded."
             confirm(self, question, detail, lambda: self.quit(confirmed=True), on_cancel)
             return False
         self.operations.shutdown()

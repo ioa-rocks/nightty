@@ -5,12 +5,16 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
+from weakref import WeakValueDictionary
 
 from gi.repository import Gio
 
 VIEW_PAGE_BYTES = 128 * 1024
 EDIT_MAX_BYTES = 1024 * 1024
 EDIT_SIZE_WARNING = "This file is too large to edit. The editor limit is 1 MiB. Press F3 to view it."
+_edit_save_locks = WeakValueDictionary()
+_edit_save_locks_guard = Lock()
 
 
 def open_regular(path):
@@ -101,12 +105,17 @@ class EditFile:
         if self.newline != "\n":
             text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", self.newline)
         contents = text.encode("utf-8-sig" if self.bom else "utf-8")
-        if (self.path.resolve(strict=True) != self.target
-                or file_version(self.target.stat()) != self.version):
-            raise ValueError("The file changed on disk. Your edits are still in the editor.")
-        file = Gio.File.new_for_path(str(self.target))
-        _saved, etag = file.replace_contents(contents, self.etag, False, Gio.FileCreateFlags.NONE, None)
-        return etag, file_version(self.target.stat())
+        # Hold the same lock across the check and replace for tabs that opened
+        # this file, including through different names for the same inode.
+        with _edit_save_locks_guard:
+            save_lock = _edit_save_locks.setdefault(self.version[:2], Lock())
+        with save_lock:
+            if (self.path.resolve(strict=True) != self.target
+                    or file_version(self.target.stat()) != self.version):
+                raise ValueError("The file changed on disk. Your edits are still in the editor.")
+            file = Gio.File.new_for_path(str(self.target))
+            _saved, etag = file.replace_contents(contents, self.etag, False, Gio.FileCreateFlags.NONE, None)
+            return etag, file_version(self.target.stat())
 
 
 def read_editable(path, info):
