@@ -126,7 +126,7 @@ class Pane(Box):
         self.model_pending_target = None
         self.model_pending_select = False
         self.model_pending_range = None
-        self.model_selected_paths = set()
+        self.unloaded_selected_paths = set()
         self.model_layout_target = None
         self.marked_paths = set()
         self.entry_sizes = {}
@@ -523,7 +523,7 @@ class Pane(Box):
             position = self.store_position(matches[0])
             if position is None:
                 self.view.unselect_all()
-                self.model_selected_paths.clear()
+                self.unloaded_selected_paths.clear()
                 self.model_pending_target = matches[0]
                 self.model_pending_select = True
                 self.model_pending_range = None
@@ -556,6 +556,10 @@ class Pane(Box):
                 paths.append(Path(entry_path))
                 seen.add(entry_path)
         return paths
+
+    def selected_model_paths(self):
+        return {self.store[path][3] for path in self.view.get_selected_items()
+                if self.store[path][3]} | self.unloaded_selected_paths
 
     def current_path(self):
         logical = self.cursor_logical()
@@ -600,9 +604,16 @@ class Pane(Box):
                 cursor = Gtk.TreePath.new_from_indices([0])
         if cursor is None:
             return
+        selected = self.selected_model_paths()
+        self.view.handler_block(self.cursor_handler)
         self.view.set_cursor(cursor, None, False)
-        self.view.select_path(cursor)
+        if len(selected) <= 1:
+            self.view.unselect_all()
+            self.unloaded_selected_paths.clear()
+            self.view.select_path(cursor)
+        self.view.handler_unblock(self.cursor_handler)
         self.view.scroll_to_path(cursor, False, 0.0, 0.0)
+        self.selected()
 
     def model_rows(self):
         """Enough rows for each screen to show adjacent full filename columns."""
@@ -678,6 +689,7 @@ class Pane(Box):
         cursor = Gtk.TreePath.new_from_indices([position])
         self.view.handler_block(self.cursor_handler)
         self.view.unselect_all()
+        self.unloaded_selected_paths.clear()
         self.view.set_cursor(cursor, None, False)
         self.view.select_path(cursor)
         self.view.handler_unblock(self.cursor_handler)
@@ -762,7 +774,7 @@ class Pane(Box):
                     self.model_pending_select = False
                 else:
                     self.view.unselect_all()
-                    self.model_selected_paths.clear()
+                    self.unloaded_selected_paths.clear()
                     self.model_pending_select = True
                 self.model_pending_target = target
                 self.selection_anchor = anchor
@@ -772,6 +784,7 @@ class Pane(Box):
         self.view.handler_block(self.cursor_handler)
         if not control:
             self.view.unselect_all()
+            self.unloaded_selected_paths.clear()
         self.view.set_cursor(path, None, False)
         if shift:
             for logical in range(min(anchor, target), max(anchor, target) + 1):
@@ -847,20 +860,20 @@ class Pane(Box):
         position = self.store_position(target, top)
         if position is None:
             return
-        multiple_selected = len(self.selected_paths()) > 1
+        selected = self.selected_model_paths()
         self.view.handler_block(self.cursor_handler)
-        if not multiple_selected:
+        if len(selected) <= 1:
             self.view.unselect_all()
+            self.unloaded_selected_paths.clear()
             self.select_logical(target, top)
         self.view.set_cursor(Gtk.TreePath.new_from_indices([position]), None, False)
         self.view.handler_unblock(self.cursor_handler)
         self.selected()
 
     def rebuild_entries(self, restore_name=None, preserve=False):
-        selected = {self.store[path][3] for path in self.view.get_selected_items()
-                    if self.store[path][3]} if preserve else set()
+        selected = self.selected_model_paths() if preserve else set()
         if preserve:
-            selected.update(self.model_selected_paths)
+            selected.intersection_update(row[3] for row in self.entries)
         cursor_path = self.view.get_cursor()[1] if preserve else None
         cursor_target = self.store[cursor_path][3] if cursor_path is not None else None
         pending_target = self.model_pending_target if preserve else None
@@ -877,7 +890,7 @@ class Pane(Box):
         self.logical_to_stores.clear()
         self.store_to_logical.clear()
         self.path_to_stores.clear()
-        self.model_selected_paths = selected
+        self.unloaded_selected_paths = selected.copy()
         self.model_next_start = 0
         self.model_pending_target = None
         self.model_pending_select = pending_select
@@ -956,9 +969,11 @@ class Pane(Box):
                     logical_to_stores.setdefault(logical, []).append(position)
                     store_to_logical[position] = logical
                     path_to_stores.setdefault(entry[3], []).append(position)
-                    if not staging and (entry[3] in self.model_selected_paths or
+                    if not staging and (entry[3] in self.unloaded_selected_paths or
                             self.model_pending_range is not None and
                             self.model_pending_range[0] <= logical <= self.model_pending_range[1]):
+                        # Once the row is loaded, its selection lives in the view.
+                        self.unloaded_selected_paths.discard(entry[3])
                         if not any(self.view.path_is_selected(Gtk.TreePath.new_from_indices([existing]))
                                    for existing in path_to_stores[entry[3]][:-1]):
                             self.view.select_path(Gtk.TreePath.new_from_indices([position]))
@@ -989,8 +1004,7 @@ class Pane(Box):
                       and self.window.get_focus() is self.view)
         current = self.cursor_logical()
         target = self.model_pending_target if self.model_pending_target is not None else current
-        selected = {self.store[path][3] for path in self.view.get_selected_items()
-                    if self.store[path][3]} | self.model_selected_paths
+        selected = self.selected_model_paths()
         if self.model_pending_range is not None:
             first, last = self.model_pending_range
             selected.update(self.entries[logical][3] for logical in range(first, last + 1))
@@ -1027,7 +1041,7 @@ class Pane(Box):
         self.model_pending_target = None
         self.model_pending_select = False
         self.model_pending_range = None
-        self.model_selected_paths = set()
+        self.unloaded_selected_paths.clear()
         self.view.handler_unblock(self.cursor_handler)
         if keep_focus:
             self.view.grab_focus()
@@ -1202,7 +1216,7 @@ class Pane(Box):
                         self.view.unselect_path(path)
             self.view.handler_unblock(self.cursor_handler)
         if _ and self.model_next_start < self.model_rows():
-            self.model_selected_paths = {str(path) for path in self.selected_paths()}
+            self.unloaded_selected_paths.clear()
             self.model_pending_target = None
             self.model_pending_select = False
             self.model_pending_range = None

@@ -1088,11 +1088,25 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.mode == "console"
                     checks.append("idle shell shortcuts open native views directly")
                     window.set_mode("files")
+                    pane = window.panes[0]
+                    parent = Gtk.TreePath.new_from_indices([pane.store_position(0)])
+                    pane.view.unselect_all()
+                    pane.view.set_cursor(parent, None, False)
+                    pane.view.select_path(parent)
+                    # Resizing rebuilds the file model while preserving selection.
+                    pane.rebuild_entries(preserve=True)
+                    assert pane.move_by_key(pane.view, argparse.Namespace(keyval=Gdk.KEY_Down, state=0))
+                    cursor_path = pane.current_path()
+                    assert cursor_path is not None
                     assert window.shells.top_tab_shortcut("Page_Up", Gdk.ModifierType.CONTROL_MASK)
                     assert window.mode == "project"
                     assert window.shells.top_tab_shortcut("Page_Down", Gdk.ModifierType.CONTROL_MASK)
                     assert window.mode == "files" and window.shells.notebook.get_current_page() == 1
+                    assert pane.current_path() == cursor_path
+                    assert len(pane.view.get_selected_items()) == 1
+                    assert pane.view.path_is_selected(pane.view.get_cursor()[1])
                     checks.append("Ctrl+PageUp and Ctrl+PageDown retain each tab's view")
+                    checks.append("switching tabs keeps a single file highlight after a layout rebuild")
                     window.operations.show_jobs()
                     assert window.operations.popover.get_visible()
                     assert "COMPLETED" in window.operations.jobs_label.get_text()
