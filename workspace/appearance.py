@@ -102,7 +102,7 @@ entry.command-entry:focus-within { background-image:linear-gradient(to top, $foc
 entry.command-entry.command-no-action { background-color:$dialog_background; }
 .pane-active { border-top:2px solid $accent; }
 .pane-inactive { border-top:2px solid $surface; }
-.file-split > separator { min-width:2px; background:$background; border-left:2px solid $directory; border-right:2px solid $directory; }
+.file-split > separator { min-width:3px; background:$background; border-left:2px solid $directory; border-right:2px solid $directory; }
 .inspector-toolbar, .inspector-footer { background:$surface; padding:4px 8px; }
 .inspector-toolbar { border-bottom:1px solid $border; }
 .inspector-footer { border-top:1px solid $border; min-height:38px; }

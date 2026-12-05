@@ -102,8 +102,7 @@ class Pane(Box):
         # Item padding adds a background-colored rim and enlarges every row.
         self.view.set_item_padding(0)
         self.view.set_row_spacing(0)
-        self.file_column_spacing = 2
-        self.view.set_column_spacing(self.file_column_spacing)
+        self.view.set_column_spacing(2)
         self.view.set_margin(0)
         self.view.set_item_orientation(Gtk.Orientation.HORIZONTAL)
         self.entries = []
@@ -1148,10 +1147,8 @@ class Pane(Box):
         color = Gdk.RGBA()
         color.parse(self.window.palette["directory"])
         context.set_source_rgba(color.red, color.green, color.blue, color.alpha)
-        # IconView places column two before the viewport midpoint when it
-        # reserves room for a scrollbar.
-        x = self.view.get_item_width() + self.file_column_spacing + 2
-        context.rectangle(x, 0, 2, height)
+        # Fill the gap between items so both columns use the same text padding.
+        context.rectangle(self.view.get_item_width(), 0, self.view.get_column_spacing(), height)
         context.fill()
         return False
 
