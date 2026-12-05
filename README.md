@@ -37,8 +37,10 @@ optional agent backend. The existing browser AgentConsole remains independent.
   the Find magnifier sits inside the editable path field. Lowercase sort letters
   mean ascending, uppercase descending:
   n/N for name, e/E for extension, s/S for size, m/M for modified time, and c/C
-  for available creation time. Locations include Home, the filesystem root, mounts
-  that expose a local path, favourites and recent folders.
+  for available creation time. Ascending name sort is case-sensitive, with A–Z
+  before a–z within each group of directories and files. Locations include Home,
+  the filesystem root, mounts that expose a local path, favourites and recent
+  folders.
   Ctrl+5 turns
   the right pane into a large preview of the selected item on the left; the
   right folder remains the copy destination. A fixed slot before each name shows

@@ -429,7 +429,7 @@ class Pane(Box):
         directories = set()
         sizes = {}
         matches = sorted(self.results_matches,
-                         key=lambda match: (match.path.name.casefold(), str(match.path.parent).casefold()))
+                         key=lambda match: (match.path.name, str(match.path.parent).casefold()))
         key = self.sort_key
         if key == "extension":
             matches.sort(key=lambda match: match.path.suffix.casefold(), reverse=self.sort_reverse)

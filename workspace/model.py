@@ -155,12 +155,12 @@ def directory_entries(folder, hidden=False, on_batch=None, cancelled=None,
                     last_batch = time.monotonic()
     if on_batch is not None and batch:
         on_batch(batch)
-    return sorted(rows, key=lambda row: (not row[1], row[0].casefold()))
+    return sorted(rows, key=lambda row: (not row[1], row[0]))
 
 
 def sort_directory_rows(rows, criterion="name", reverse=False):
     """Keep folders first and missing timestamps last in either direction."""
-    ordered = sorted(rows, key=lambda row: row[0].casefold())
+    ordered = sorted(rows, key=lambda row: row[0])
     if criterion == "extension":
         ordered.sort(key=lambda row: Path(row[0]).suffix.casefold(), reverse=reverse)
     elif criterion in {"size", "modified", "created"}:

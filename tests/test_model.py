@@ -413,17 +413,24 @@ class WorkspaceTests(unittest.TestCase):
         self.assertGreaterEqual(len(list(target.iterdir())), 1)
 
     def test_file_listing_has_stable_directory_first_order_and_hidden_toggle(self):
-        (self.root / "z-folder").mkdir()
+        (self.root / "a-folder").mkdir()
+        (self.root / "Z-folder").mkdir()
         (self.root / "a.txt").write_text("text")
+        (self.root / "Z.txt").touch()
         (self.root / ".hidden").write_text("hidden")
-        self.assertEqual([r[0] for r in directory_entries(self.root)], ["z-folder", "a.txt"])
-        self.assertEqual(len(directory_entries(self.root, True)), 3)
+        rows = directory_entries(self.root)
+        ascending = ["Z-folder", "a-folder", "Z.txt", "a.txt"]
+        self.assertEqual([row[0] for row in rows], ascending)
+        self.assertEqual([row[0] for row in sort_directory_rows(reversed(rows))], ascending)
+        self.assertEqual([row[0] for row in sort_directory_rows(rows, reverse=True)],
+                         ["a-folder", "Z-folder", "a.txt", "Z.txt"])
+        self.assertEqual(len(directory_entries(self.root, True)), 5)
         script = self.root / "run.sh"
         script.write_text("#!/bin/sh\n")
         script.chmod(0o755)
         (self.root / "link").symlink_to("a.txt")
         entries = {row[0]: row for row in directory_entries(self.root)}
-        self.assertTrue(entries["z-folder"][1])
+        self.assertTrue(entries["Z-folder"][1])
         self.assertTrue(entries["link"][2])
         self.assertTrue(entries["run.sh"][4])
         self.assertFalse(entries["a.txt"][4])
