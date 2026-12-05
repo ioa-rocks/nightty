@@ -991,7 +991,20 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     if window.job.status != "completed" or "Dimensions" not in window.inspector.details.get_text():
                         return True
                     assert window.mode == "inspect", window.mode
-                    assert window.inspector.preview_stack.get_visible_child_name() == "image"
+                    preview = window.inspector.preview_stack
+                    assert preview.get_visible_child_name() == "image"
+                    image = window.inspector.image
+                    if not image.get_width() or not image.get_height():
+                        return True
+                    snapshot = Gtk.Snapshot.new()
+                    Gtk.WidgetPaintable.new(image).snapshot(snapshot, image.get_width(), image.get_height())
+                    node = snapshot.to_node()
+                    if node is None:
+                        return True
+                    bounds = node.get_bounds()
+                    scale = min(preview.get_width() / 900, preview.get_height() / 480)
+                    assert abs(bounds.get_width() - 900 * scale) <= 1, bounds.get_width()
+                    assert abs(bounds.get_height() - 480 * scale) <= 1, bounds.get_height()
                     assert "900 × 480 px" in window.inspector.details.get_text()
                     assert (output / "visual.png").read_bytes() == (child / "visual.png").read_bytes()
                     assert window.panes[1].path == output

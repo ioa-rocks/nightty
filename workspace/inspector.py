@@ -3,7 +3,7 @@
 
 from itertools import islice
 
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 from .documents import read_page
 from .highlighting import HIGHLIGHT_MAX_BYTES, syntax_colors
@@ -62,8 +62,8 @@ class Inspector:
         self.document_scroll.add_controller(wheel)
         self.preview_stack.add_named(self.document_scroll, "text")
         self.preview_stack.add_named(Gtk.Box(css_classes=["inspector-loading"]), "loading")
-        self.image = Gtk.Image()
-        self.preview_stack.add_named(scrolled(self.image), "image")
+        self.image = Gtk.Picture()
+        self.preview_stack.add_named(self.image, "image")
         body.append(self.preview_stack)
 
         details_box = Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -119,7 +119,7 @@ class Inspector:
         self.document.set_cursor_visible(False)
         self.buffer.set_enable_undo(False)
         self.buffer.set_text("")
-        self.image.clear()
+        self.image.set_paintable(None)
         self.details.set_text("")
 
     def open(self, path, editing=False):
@@ -150,7 +150,7 @@ class Inspector:
             self.details.set_text(details)
             self.status.set_text("Editing" if kind == "edit" else "Viewing")
             if kind == "image":
-                self.image.set_from_pixbuf(result)
+                self.image.set_paintable(Gdk.Texture.new_for_pixbuf(result))
                 self.preview_stack.set_visible_child_name("image")
             elif kind == "page":
                 self.show_page(result, colors)
