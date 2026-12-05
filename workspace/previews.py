@@ -10,6 +10,8 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gio, GLib
 
+from .documents import open_regular, read_editable, read_page
+
 
 def format_size(value):
     """Human-readable byte count with binary units."""
@@ -36,11 +38,10 @@ def pdf_pixbuf(path, edge):
     return pixbuf
 
 
-def read_preview(path, width, height):
-    """Inspector content for a path: ('image', pixbuf, details) or ('text', text, details)."""
+def file_details(path):
     info = path.stat()
     content_type = Gio.content_type_guess(str(path), None)[0] or "application/octet-stream"
-    directory = path.is_dir()
+    directory = stat.S_ISDIR(info.st_mode)
     description = "Directory" if directory else Gio.content_type_get_description(content_type) or content_type
     details = ["Name", path.name, "", "Type", description, content_type,
                "", "Size", "—" if directory else f"{format_size(info.st_size)} ({info.st_size:,} bytes)",
@@ -64,12 +65,29 @@ def read_preview(path, width, height):
         pass
     if path.is_symlink():
         details += ["", "Link target", os.readlink(path)]
+    return info, content_type, details
+
+
+def read_editor(path):
+    info, _content_type, details = file_details(path)
     try:
-        if directory:
+        return "edit", read_editable(path, info), "\n".join(details)
+    except (OSError, ValueError, GLib.Error) as exc:
+        return "text", str(exc), "\n".join(details)
+
+
+def read_preview(path, width, height, *, expanded=False):
+    """Read inspector content, or a single excerpt for Commander's quick view."""
+    info, content_type, details = file_details(path)
+    try:
+        if stat.S_ISDIR(info.st_mode):
             with os.scandir(path) as entries:
                 count = sum(1 for _entry in entries)
             details += ["", "Entries", str(count)]
-            return "text", "Directory\n\nPress Enter to browse it.", "\n".join(details)
+            kind = "directory" if expanded else "text"
+            return kind, "Directory\n\nPress Enter to browse it.", "\n".join(details)
+        if not stat.S_ISREG(info.st_mode):
+            return "text", "Preview is available for regular files and directories.", "\n".join(details)
         if content_type.startswith("image/"):
             _format, image_width, image_height = GdkPixbuf.Pixbuf.get_file_info(str(path))
             details += ["", "Dimensions", f"{image_width} × {image_height} px"]
@@ -78,13 +96,15 @@ def read_preview(path, width, height):
         if content_type == "application/pdf":
             details += ["", "Preview", "First page"]
             return "image", pdf_pixbuf(path, max(width, height)), "\n".join(details)
-        with path.open("rb") as stream:
+        if expanded:
+            return "page", read_page(path), "\n".join(details)
+        with open_regular(path) as stream:
             content = stream.read(300001)
         if b"\0" in content:
-            result = "No built-in preview for this file.\n\nPress F4 to open it in its application."
+            result = "Press F3 to inspect this file."
         else:
             result = content[:300000].decode("utf-8", errors="replace")
             result += "\n\n[Preview truncated]" if len(content) > 300000 else ""
         return "text", result, "\n".join(details)
     except Exception as exc:
-        return "text", f"Preview unavailable: {exc}\n\nPress F4 to open it in its application.", "\n".join(details)
+        return "text", f"Preview unavailable: {exc}", "\n".join(details)

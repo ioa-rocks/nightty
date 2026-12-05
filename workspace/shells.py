@@ -40,6 +40,11 @@ class ShellTabs:
             return
         target = self.terminals[index][0]
         previous = self.current
+        if self.window.mode == "inspect":
+            if previous is target:
+                return
+            if not self.window.inspector.can_leave(lambda: self.select(target.workspace_page_index)):
+                return
         if previous is not None and previous is not target:
             previous.workspace_mode = self.window.inspector_return_mode if self.window.mode == "inspect" else self.window.mode
             if self.browser_state_tab is previous:
@@ -178,6 +183,8 @@ class ShellTabs:
             return False
 
     def new(self, command=None, reveal=True):
+        if reveal and not self.window.inspector.can_leave(lambda: self.new(command, reveal)):
+            return
         terminal = Vte.Terminal()
         terminal.set_scrollback_lines(20000)
         terminal.set_allow_hyperlink(True)
@@ -325,14 +332,21 @@ class ShellTabs:
             return
         pid = self.terminals[index][1]
         if pid and not force:
-            def approved():
+            def end_process():
                 try:
                     os.kill(pid, signal.SIGHUP)
                 except ProcessLookupError:
                     pass
                 self.close(terminal, force=True)
 
+            def approved():
+                if terminal is not self.current or self.window.inspector.can_leave(end_process):
+                    end_process()
+
             confirm(self.window, "Close this terminal tab and end its process?", None, approved)
+            return
+        if terminal is self.current and not self.window.inspector.can_leave(
+                lambda: self.close(terminal, force, from_shell_exit)):
             return
         terminal.workspace_closed = True
         was_active = terminal is self.current

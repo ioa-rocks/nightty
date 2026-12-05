@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: MPL-2.0
+import tempfile
+import unittest
+from pathlib import Path
+
+from workspace.documents import (
+    EDIT_MAX_BYTES,
+    VIEW_PAGE_BYTES,
+    read_editable,
+    read_page,
+)
+from workspace.highlighting import (
+    HIGHLIGHT_MAX_BYTES,
+    get_lexer_for_filename,
+    syntax_colors,
+)
+
+
+class DocumentTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_viewer_reads_contiguous_pages_and_prefers_line_boundaries(self):
+        path = self.root / "large.log"
+        original = "one line with 日本語\n" * 20000 + "end of file"
+        path.write_text(original)
+        first = read_page(path)
+        pages = [first] + [read_page(path, number) for number in range(1, first.last + 1)]
+        self.assertGreater(len(pages), 2)
+        self.assertEqual("".join(page.text for page in pages), original)
+        self.assertTrue(all(page.end - page.start <= VIEW_PAGE_BYTES + 4096 for page in pages))
+        self.assertTrue(all(page.text.endswith("\n") for page in pages[:-1]))
+
+    def test_viewer_keeps_split_utf8_together_on_a_long_line(self):
+        path = self.root / "line.txt"
+        original = "x" * (VIEW_PAGE_BYTES - 3) + "𐍈"
+        path.write_text(original)
+        first, last = read_page(path), read_page(path, 1)
+        self.assertEqual(first.end, last.start)
+        self.assertEqual(last.text, "𐍈")
+        self.assertEqual(first.text + last.text, original)
+
+    def test_size_limit_applies_to_editor_only(self):
+        path = self.root / "oversize.txt"
+        path.write_text("x" * EDIT_MAX_BYTES + "END")
+        with self.assertRaisesRegex(ValueError, "too large to edit"):
+            read_editable(path, path.stat())
+        first = read_page(path)
+        self.assertEqual(read_page(path, first.last).text, "END")
+
+    def test_save_preserves_symlink_utf8_bom_crlf_and_permissions(self):
+        path = self.root / "file.txt"
+        link = self.root / "link.txt"
+        path.write_bytes(b"\xef\xbb\xbfline one\r\nline two\r\n")
+        path.chmod(0o640)
+        link.symlink_to(path.name)
+        content, edit = read_editable(link, link.stat())
+        self.assertEqual(content, "line one\nline two\n")
+        edit.etag, edit.version = edit.save(content + "three\n")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(path.read_bytes(), b"\xef\xbb\xbfline one\r\nline two\r\nthree\r\n")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        path.write_text("a newer version")
+        with self.assertRaisesRegex(ValueError, "changed on disk"):
+            edit.save("local changes")
+        self.assertEqual(path.read_text(), "a newer version")
+
+    @unittest.skipIf(get_lexer_for_filename is None, "Pygments is not installed")
+    def test_highlights_embedded_code_and_skips_large_text(self):
+        source = "Prose\r\n\r\n```python\r\ndef greet():\r\n    return 6\r\n```\r\n"
+        colors = {source[start:end]: color for start, end, color in syntax_colors("file.md", source)}
+        self.assertIn("def", colors)
+        self.assertIn("greet", colors)
+        self.assertNotEqual(colors["def"], colors["Prose"])
+        self.assertEqual(syntax_colors("file.py", "x" * (HIGHLIGHT_MAX_BYTES + 1)), [])

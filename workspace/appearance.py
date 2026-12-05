@@ -103,7 +103,13 @@ entry.command-entry.command-no-action { background-color:$dialog_background; }
 .pane-active { border-top:2px solid $accent; }
 .pane-inactive { border-top:2px solid $surface; }
 .file-split > separator { min-width:2px; background:$background; border-left:2px solid $directory; border-right:2px solid $directory; }
-.inspector-details { background:$surface; border-left:1px solid $border; padding:18px; }
+.inspector-toolbar, .inspector-footer { background:$surface; padding:4px 8px; }
+.inspector-toolbar { border-bottom:1px solid $border; }
+.inspector-footer { border-top:1px solid $border; min-height:38px; }
+textview.inspector-document, textview.inspector-document text {
+    font-family:'$family'; font-size:${files_px}px; font-weight:${files_weight};
+}
+.inspector-details { background:$surface; border-left:1px solid $border; padding:8px; }
 .gallery-tile { background:$surface; border:1px solid $border; border-radius:3px; padding:8px; }
 flowboxchild { border:2px solid transparent; }
 flowboxchild:selected { background:$accent; border-color:$accent; }
@@ -111,7 +117,7 @@ flowboxchild:selected { background:$accent; border-color:$accent; }
 .gallery-name.gallery-folder-name { font-size:${ui_px}px; }
 .gallery-parent { color:$directory; font-family:'$family'; font-size:64px; font-weight:900; }
 .gallery-excerpt { color:$muted; font-family:'$family'; font-size:${small_px}px; }
-.inspector-details .muted { font-size:${small_px}px; }
+.inspector-details .muted, .inspector-details .section { font-family:'$family'; }
 """)
 
 

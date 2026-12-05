@@ -20,6 +20,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 from .agent_panel import AgentPanel
 from .agents import Agents
 from .appearance import load_appearance, stylesheet
+from .inspector import Inspector
 from .model import context_for
 from .pane import Pane
 from .previews import format_size, read_preview
@@ -50,11 +51,11 @@ class Window(Gtk.ApplicationWindow):
         self.thumbnails_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="surface-thumbnails")
         self.operations = FileOperations(self)
         self.shells = ShellTabs(self)
-        self.context, self.context_serial, self.preview_serial = None, 0, 0
+        self.context, self.context_serial = None, 0
         self.project_context_path = None
         self.selection, self.mode = None, "files"
         self.quick_enabled, self.quick_serial = False, 0
-        self.inspector_target, self.inspector_return_mode = None, "files"
+        self.inspector_return_mode = "files"
         self.agent_panel = AgentPanel(self, client or Agents(args.backend))
         self.command_history = []
         self.command_history_index = None
@@ -138,36 +139,8 @@ class Window(Gtk.ApplicationWindow):
         self.project_tabs.connect("switch-page", lambda _n, _p, number: self.agent_panel.refresh() if number == 2 else None)
         self.stack.add_named(project, "project")
 
-        inspector = Box(orientation=Gtk.Orientation.VERTICAL)
-        inspector_toolbar = Box(spacing=10, margin=8)
-        inspector_toolbar.pack_start(button("← Back  Esc", self.close_inspector), False, False, 0)
-        self.inspector_name = label("", "heading")
-        inspector_toolbar.pack_start(self.inspector_name, True, True, 0)
-        inspector_toolbar.pack_end(button("Open  F4", self.open_external), False, False, 0)
-        inspector.pack_start(inspector_toolbar, False, False, 0)
-        inspector_body = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        inspector.pack_start(inspector_body, True, True, 0)
-        self.preview_stack = Gtk.Stack()
-        self.document = textview()
-        self.preview_stack.add_named(scrolled(self.document), "text")
-        self.image = Gtk.Image()
-        self.preview_stack.add_named(scrolled(self.image), "image")
-        inspector_body.set_start_child(self.preview_stack)
-        inspector_body.set_resize_start_child(True)
-        inspector_body.set_shrink_start_child(False)
-        details_box = Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        details_box.add_css_class("inspector-details")
-        details_box.set_size_request(280, -1)
-        details_box.pack_start(label("DETAILS", "section"), False, False, 0)
-        self.inspector_details = label("", "muted")
-        self.inspector_details.set_wrap(True)
-        self.inspector_details.set_ellipsize(Pango.EllipsizeMode.NONE)
-        details_box.pack_start(self.inspector_details, False, False, 0)
-        inspector_body.set_end_child(scrolled(details_box))
-        inspector_body.set_resize_end_child(False)
-        inspector_body.set_shrink_end_child(False)
-        inspector_body.set_position(1000)
-        self.stack.add_named(inspector, "inspect")
+        self.inspector = Inspector(self)
+        self.stack.add_named(self.inspector.widget, "inspect")
 
         self.terminal_box = Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.terminal_box.pack_start(self.shells.notebook, True, True, 0)
@@ -955,6 +928,11 @@ class Window(Gtk.ApplicationWindow):
         if mode not in {"files", "project", "console", "gallery", "inspect"}:
             mode = "files"
         previous_mode = self.mode
+        if previous_mode == "inspect" and mode != "inspect":
+            if not self.inspector.can_leave(
+                    lambda: self.set_mode(mode, preserve_project_return=preserve_project_return)):
+                return
+            self.inspector.clear()
         terminal = self.shells.current
         if (previous_mode == "console" and mode in {"files", "gallery", "project"}
                 and terminal is not None and not self.shells.restoring):
@@ -978,9 +956,10 @@ class Window(Gtk.ApplicationWindow):
             if terminal is not None:
                 terminal.workspace_project_return_mode = self.project_return_mode
         if mode == "console" and previous_mode != "console" and not self.shells.restoring:
-            self.output_return_mode = previous_mode
+            self.output_return_mode = (self.inspector_return_mode if previous_mode == "inspect"
+                                       else previous_mode)
             if terminal is not None:
-                terminal.workspace_output_return_mode = previous_mode
+                terminal.workspace_output_return_mode = self.output_return_mode
         self.mode = mode
         if mode not in {"files", "gallery"}:
             self.status.remove_css_class("footer-marked")
@@ -990,7 +969,7 @@ class Window(Gtk.ApplicationWindow):
                 terminal.workspace_mode = mode
         self.stack.set_visible_child_name("files" if mode in {"files", "gallery"} else mode)
         self.command_row.show() if mode in {"files", "gallery"} else self.command_row.hide()
-        self.info_box.show() if mode in {"project", "inspect"} else self.info_box.hide()
+        self.info_box.show() if mode == "project" else self.info_box.hide()
         if mode == "project":
             browser = terminal.workspace_browser if terminal is not None else self.initial_browser_state
             self.load_project_context(self.active.path if self.shells.browser_state_tab is terminal
@@ -1108,45 +1087,23 @@ class Window(Gtk.ApplicationWindow):
             return False
         return self.active.gallery.key(self.active.gallery.flow, argparse.Namespace(keyval=keyval, state=state))
 
-    def preview(self, path=None):
-        path = path or self.selection
+    def preview(self, path=None, *, editing=False):
+        if path is None:
+            path = self.active.current_path() if self.mode == "files" else self.selection
         if path is None:
             return
-        path = Path(path)
         if self.mode != "inspect":
             self.inspector_return_mode = self.mode
-        self.inspector_target = path
-        self.preview_serial += 1
-        serial = self.preview_serial
-        self.inspector_name.set_text(path.name)
-        self.inspector_details.set_text("Reading file details…")
-        self.document.get_buffer().set_text("Loading preview…")
-        self.preview_stack.set_visible_child_name("text")
-        self.set_mode("inspect")
-
-        def show(value):
-            if serial != self.preview_serial:
-                return
-            kind, result, details = value
-            if kind == "image":
-                self.image.set_from_pixbuf(result)
-            else:
-                self.document.get_buffer().set_text(result)
-            self.preview_stack.set_visible_child_name(kind)
-            self.inspector_details.set_text(details)
-            self.status.set_text(str(path))
-        self.async_call(lambda: read_preview(path, 1200, 860), show,
-            lambda exc: self.document.get_buffer().set_text(f"Cannot inspect {path.name}: {exc}") if serial == self.preview_serial else None)
+        self.inspector.open(Path(path), editing=editing)
 
     def close_inspector(self):
         self.set_mode(self.inspector_return_mode)
-        self.inspector_target = None
 
     def open_external(self, path=None):
         if (path is None and self.mode == "files" and self.active.results_active
                 and not self.active.selected_paths()):
             return
-        path = Path(path or (self.inspector_target if self.mode == "inspect" else self.selection or self.active.path))
+        path = Path(path or (self.inspector.path if self.mode == "inspect" else self.selection or self.active.path))
         try:
             Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
         except GLib.Error as exc:
@@ -1505,14 +1462,19 @@ class Window(Gtk.ApplicationWindow):
         return True
 
     def quit(self, confirmed=False, on_cancel=None):
+        if self.inspector.saving:
+            return False
         active_terminals = any(pid for _terminal, pid in self.shells.terminals)
         active_jobs = bool(self.operations.running())
-        if (active_terminals or active_jobs) and not confirmed:
+        if (active_terminals or active_jobs or self.inspector.dirty) and not confirmed:
             question = ("Quit Nightty and close its terminals?" if active_terminals
-                        else "Quit Nightty and cancel unfinished file operations?")
-            confirm(self, question,
-                    "Hiding keeps everything running. Quitting closes embedded terminals and cancels unfinished file operations; completed changes are kept.",
-                    lambda: self.quit(confirmed=True), on_cancel)
+                        else "Quit Nightty and cancel unfinished file operations?" if active_jobs
+                        else "Quit Nightty?")
+            detail = ("Hiding keeps everything running. Quitting closes embedded terminals and cancels "
+                      "unfinished file operations. Completed changes are kept.")
+            if self.inspector.dirty:
+                detail += f" Unsaved changes to {self.inspector.path.name} will be discarded."
+            confirm(self, question, detail, lambda: self.quit(confirmed=True), on_cancel)
             return False
         self.operations.shutdown()
         self.pool.shutdown(wait=False, cancel_futures=True)
@@ -1533,6 +1495,15 @@ class Window(Gtk.ApplicationWindow):
             return False
         if self.shells.top_tab_shortcut(key, event.state):
             return True
+        if self.mode == "inspect":
+            if self.inspector.key(key, ctrl, shift, alt):
+                return True
+            # Let the text view handle editing shortcuts and text input.
+            if not (key == "F12" or ctrl and (
+                    key in {"1", "2", "3", "4"}
+                    or not shift and not alt and key.lower() in {"o", "p", "i", "q"}
+                    or shift and key.lower() == "t")):
+                return False
         if terminal_focus and not (
                 ctrl and (not shift and key.lower() in {"o", "p", "q", "1", "2", "3", "4"}
                           or shift and key.lower() in {"o", "p", "t", "c", "v"})
@@ -1576,8 +1547,6 @@ class Window(Gtk.ApplicationWindow):
             self.quit()
         elif key == "F12":
             self.hide()
-        elif key == "Escape" and self.mode == "inspect" and not terminal_focus:
-            self.close_inspector()
         elif key == "Escape" and self.mode == "files" and self.active.search_row.get_visible():
             self.active.hide_search()
         elif key == "Escape" and self.mode == "files" and self.active.results_active:
@@ -1606,9 +1575,9 @@ class Window(Gtk.ApplicationWindow):
                                      | Gdk.ModifierType.SUPER_MASK)):
             self.switch_browser_pane()
         elif key == "F3":
-            self.close_inspector() if self.mode == "inspect" else self.preview()
+            self.preview()
         elif key == "F4":
-            self.open_external()
+            self.preview(editing=True)
         elif key == "F5" and self.mode in {"files", "gallery"}:
             self.operations.copy(same_folder=shift)
         elif key == "F6" and self.mode in {"files", "gallery"}:

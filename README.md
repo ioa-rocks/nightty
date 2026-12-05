@@ -57,7 +57,8 @@ optional agent backend. The existing browser AgentConsole remains independent.
   several items and use F5 to copy or F6 to move them to the other pane. F3 expands a selected
   file or folder with type, size, modified and available creation time,
   permissions, owner, location and filesystem space; Escape
-  returns from that single-file preview to the gallery or file list. Left and
+  returns from that single-file preview to the gallery or file list. F4 opens a
+  built-in text editor with the same layout. Left and
   Right follow the same sliding columns and screenfuls as the file list. Gallery
   scrolling lands on complete card rows, and the pane hides any partial row below
   the last complete card. Resizing recalculates each column's height while
@@ -97,6 +98,8 @@ its viewing logic and service interfaces are future reuse candidates, not
 embedded by this slice.
 PDF previews use `pdftocairo` when it is installed; other file views continue
 to work without it.
+Source highlighting uses Pygments when installed (the `python3-pygments` system
+package on Debian and Ubuntu).
 
 The Files pane still uses `Gtk.IconView`, and agent selectors use
 `Gtk.ComboBoxText`. GTK 4 supports these widgets but deprecated them in 4.10;
@@ -125,7 +128,8 @@ Colors, font sizes and file name weight live in [appearance.json](appearance.jso
 The Commander address and command-line focus underlines use `palette.focus`.
 The terminal uses the configured font family, pixel size and weight. The file
 list uses the same font with a quarter-pixel raster adjustment that preserves
-capital strokes without increasing row height. The default
+capital strokes without increasing row height. The viewer and editor use the
+terminal's font settings. The default
 font is DejaVu Sans Mono at 26 pixels, regular weight, close to the font resolved
 from the operator's Kitty `monospace` setting at 20 points on a 96 DPI display.
 The palette matches the operator's MC skin through Kitty's Solarized colors:
@@ -183,6 +187,17 @@ Second Brain work.
 
 ## File operations
 
+F3 opens the built-in viewer with properties in a narrow right sidebar. Images
+and PDFs keep their visual previews. Large text and binary files are read in
+sections of approximately 128 KiB. Scroll or press Page Up or Page Down at a
+section boundary to continue, or use Ctrl+Home and Ctrl+End to jump.
+
+F4 opens the built-in editor for UTF-8 text files up to 1 MiB. Save with F2 or
+Ctrl+S. The editor asks before discarding unsaved changes and reports if the
+file changed on disk before a save. Both modes highlight recognized source
+languages up to 128 KiB, including language-tagged Markdown code blocks and
+scripts in HTML.
+
 In Files, Insert or Ctrl+T marks a file and advances the cursor; Shift+Up/Down
 marks the current file and moves in that direction. Right-click toggles a mark
 without moving. A line closes each file list. Each pane's two-row footer shows one
@@ -228,10 +243,10 @@ with a limit notice when a query needs narrowing. Hidden entries are included
 in the live search when the pane's hidden-file setting is enabled.
 
 The result pane keeps the usual keyboard navigation and marks. F3 previews a
-result, F4 opens it in its default application, and F5/F6/F8 act on selected or
+result, F4 edits it in the built-in editor, and F5/F6/F8 act on selected or
 marked result paths. Enter opens a selected directory. Refresh runs the same
 search again; Escape or Close returns to the original folder. This search finds
-**filenames**; searching file contents and an embedded F4 editor are later work.
+**filenames**.
 
 ## Controls
 
@@ -292,7 +307,7 @@ search again; Escape or Close returns to the original folder. This search finds
 - Ctrl+D: star or unstar the active directory
 - The star beside either path: choose Home, a usable mount, favourite or recent
   folder, or type a path. Its menu toggles the current folder's favourite status.
-- F3: inspect a selected file or folder; F4: open with the default application;
+- F3: inspect a selected file or folder; F4: edit in Nightty; F2 / Ctrl+S: save;
   Shift+F5: copy with a same-folder filename; Shift+F6: rename in place;
   F7: create a directory in the active pane; F8: delete selected or marked items
 - ⇄ in the top bar: file operation progress and cancellation
@@ -320,6 +335,8 @@ search again; Escape or Close returns to the original folder. This search finds
   project context, transfer and deletion jobs, persisted state.
 - `search.py` — live and plocate filename search.
 - `previews.py` — size formatting, PDF rendering and inspector content.
+- `inspector.py` — shared viewer and editor, with file I/O in `documents.py`
+  and Pygments integration in `highlighting.py`.
 - `widgets.py` — small GTK 4 helpers: the packing-order `Box`, event
   controller adapters, dialog builders.
 - `appearance.py` — `appearance.json` loading and the stylesheet.

@@ -988,11 +988,11 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.key(window, argparse.Namespace(keyval=Gdk.KEY_F3, state=0))
                     step["number"] = 3
                 elif number == 3:
-                    if window.job.status != "completed" or "Dimensions" not in window.inspector_details.get_text():
+                    if window.job.status != "completed" or "Dimensions" not in window.inspector.details.get_text():
                         return True
                     assert window.mode == "inspect", window.mode
-                    assert window.preview_stack.get_visible_child_name() == "image"
-                    assert "900 × 480 px" in window.inspector_details.get_text()
+                    assert window.inspector.preview_stack.get_visible_child_name() == "image"
+                    assert "900 × 480 px" in window.inspector.details.get_text()
                     assert (output / "visual.png").read_bytes() == (child / "visual.png").read_bytes()
                     assert window.panes[1].path == output
                     checks.extend(["gallery copy", "expanded image and metadata", "pane positions preserved"])
@@ -1004,19 +1004,19 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     window.preview(child / "README.md")
                     step["number"] = 4
                 elif number == 4:
-                    if "Modified" not in window.inspector_details.get_text():
+                    if "Modified" not in window.inspector.details.get_text():
                         return True
-                    assert window.preview_stack.get_visible_child_name() == "text"
-                    assert "A working draft" in window.document.get_buffer().get_text(
-                        window.document.get_buffer().get_start_iter(), window.document.get_buffer().get_end_iter(), False)
+                    assert window.inspector.preview_stack.get_visible_child_name() == "text"
+                    buffer = window.inspector.buffer
+                    assert "A working draft" in buffer.get_text(*buffer.get_bounds(), False)
                     checks.append("expanded text and metadata")
                     window.preview(child / "sample.pdf")
                     step["number"] = 5
                 elif number == 5:
-                    if "First page" not in window.inspector_details.get_text():
+                    if "First page" not in window.inspector.details.get_text():
                         return True
-                    assert window.preview_stack.get_visible_child_name() == "image"
-                    assert window.image.get_paintable() is not None
+                    assert window.inspector.preview_stack.get_visible_child_name() == "image"
+                    assert window.inspector.image.get_paintable() is not None
                     checks.append("PDF first-page preview")
                     screenshot("inspect-pdf")
                     window.set_mode("project")
