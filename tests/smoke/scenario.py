@@ -876,7 +876,9 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     pane.view.unselect_all()
                     checks.append("selection across both filename columns")
                     pane.show_search()
-                    pane.search.set_text("VISUAL")
+                    pane.search.set_text("M")
+                    assert pane.current_path() == child / "mystery.blob"
+                    pane.search.set_text("ISUAL")
                     _has_cursor, cursor, _cell = pane.view.get_cursor()
                     assert pane.store[cursor][1] == "visual.png", (pane.store[cursor][1], pane.search_result.get_text())
                     assert pane.search_result.get_text() == "1 found"

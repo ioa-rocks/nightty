@@ -592,25 +592,16 @@ class Pane(Box):
             self.model_pending_target = None
             self.model_pending_range = None
             return
-        matches = [index for index, row in enumerate(self.entries)
-                   if row[1] != ".." and query in row[1].casefold()]
+        matches = []
+        for index, row in enumerate(self.entries):
+            name = row[1].casefold()
+            if name != ".." and query in name:
+                matches.append((name, index))
         self.search_result.set_text(f"{len(matches)} found" if matches else "No matches")
         if matches:
-            position = self.store_position(matches[0])
-            if position is None:
-                self.view.unselect_all()
-                self.unloaded_selected_paths.clear()
-                self.model_pending_target = matches[0]
-                self.model_pending_select = True
-                self.model_pending_range = None
-                return
-            self.model_pending_target = None
-            self.model_pending_range = None
-            path = Gtk.TreePath.new_from_indices([position])
-            self.view.unselect_all()
-            self.view.set_cursor(path, None, False)
-            self.view.select_path(path)
-            self.view.scroll_to_path(path, False, 0, 0)
+            prefixes = (match for match in matches if match[0].startswith(query))
+            _, index = min(prefixes, default=matches[0])
+            self.focus_file_path(self.entries[index][3], select_only=True)
         else:
             self.model_pending_target = None
             self.model_pending_range = None
