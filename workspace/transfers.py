@@ -181,7 +181,7 @@ class FileOperations:
             job = Deletion(sources)
             self.jobs.append(job)
             self.pool.submit(job.run)
-            self.show_delete_progress(job)
+            self.show_delete_progress(job, pane)
 
         delete.connect("clicked", lambda *_: begin())
         cancel.connect("clicked", lambda *_: dialog.destroy())
@@ -191,7 +191,7 @@ class FileOperations:
         delete.grab_focus()
         return dialog
 
-    def show_delete_progress(self, job):
+    def show_delete_progress(self, job, pane):
         dialog = Gtk.Window(transient_for=self.window, modal=True)
         dialog.set_decorated(False)
         dialog.set_resizable(False)
@@ -226,7 +226,6 @@ class FileOperations:
             message.set_text("Stopping after the current item…")
 
         def restore_focus():
-            pane = self.window.panes[job.source_pane_index]
             if pane is self.window.active and self.window.mode in {"files", "gallery"}:
                 (pane.gallery.flow if self.window.mode == "gallery" else pane.view).grab_focus()
             return False
@@ -252,10 +251,13 @@ class FileOperations:
                     detail.set_text(job.current)
                 progress.pulse()
                 return True
+            if job.status == "completed":
+                finish()
+                return False
             message.set_text(f"Delete {job.status}: {job.files} items removed")
             detail.set_text(job.error or ("Some items were already removed." if job.status == "cancelled"
                                           else "Finished."))
-            progress.set_fraction(1 if job.status == "completed" else 0)
+            progress.set_fraction(0)
             abort.set_label("_Close")
             abort.set_sensitive(True)
             return False
@@ -275,8 +277,8 @@ class FileOperations:
         connect_key(dialog, dialog_key, capture=True)
         dialog.present()
         abort.grab_focus()
-        refresh()
-        GLib.timeout_add(120, refresh)
+        if refresh():
+            GLib.timeout_add(120, refresh)
         return dialog
 
     def copy(self, same_folder=False):
