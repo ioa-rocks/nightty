@@ -196,9 +196,9 @@ section boundary to continue, or use Ctrl+Home and Ctrl+End to jump.
 
 F4 opens the built-in editor for UTF-8 text files up to 1 MiB. Save with F2 or
 Ctrl+S. The editor asks before discarding unsaved changes and reports if the
-file changed on disk before a save. Both modes highlight recognized source
-languages up to 128 KiB, including language-tagged Markdown code blocks and
-scripts in HTML.
+file changed on disk before a save. Both modes select syntax highlighting by
+filename for files up to 128 KiB, including language-tagged Markdown code blocks
+and scripts in HTML. Plain text uses the configured foreground color.
 
 In Files, Insert or Ctrl+T marks a file and advances the cursor; Shift+Up/Down
 marks the current file and moves in that direction. Right-click toggles a mark

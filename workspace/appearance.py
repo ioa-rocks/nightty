@@ -106,6 +106,7 @@ entry.command-entry.command-no-action { background-color:$dialog_background; }
 .inspector-toolbar, .inspector-footer { background:$surface; padding:4px 8px; }
 .inspector-toolbar { border-bottom:1px solid $border; }
 .inspector-footer { border-top:1px solid $border; min-height:38px; }
+.inspector-loading { background:$surface; }
 textview.inspector-document, textview.inspector-document text {
     font-family:'$family'; font-size:${files_px}px; font-weight:${files_weight};
 }

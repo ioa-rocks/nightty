@@ -11,6 +11,12 @@ from .previews import file_details, read_editor, read_preview
 from .widgets import Box, button, confirm, label, scrolled, textview
 
 
+def page_colors(path, page):
+    if not page.binary and page.size <= HIGHLIGHT_MAX_BYTES:
+        return syntax_colors(path.name, page.text)
+    return []
+
+
 class Inspector:
     def __init__(self, window):
         self.window = window
@@ -55,6 +61,7 @@ class Inspector:
         wheel.connect("scroll", self.scroll_page)
         self.document_scroll.add_controller(wheel)
         self.preview_stack.add_named(self.document_scroll, "text")
+        self.preview_stack.add_named(Gtk.Box(css_classes=["inspector-loading"]), "loading")
         self.image = Gtk.Image()
         self.preview_stack.add_named(scrolled(self.image), "image")
         body.append(self.preview_stack)
@@ -129,24 +136,29 @@ class Inspector:
         self.document.grab_focus()
 
         def read():
-            return read_editor(path) if editing else read_preview(path, 1200, 860, expanded=True)
+            kind, result, details = (read_editor(path) if editing
+                                     else read_preview(path, 1200, 860, expanded=True))
+            colors = []
+            if kind == "page":
+                colors = page_colors(path, result)
+            elif kind == "edit":
+                colors = syntax_colors(path.name, result[0])
+            return kind, result, details, colors
 
         def shown(value):
-            kind, result, details = value
+            kind, result, details, colors = value
             self.details.set_text(details)
             self.status.set_text("Editing" if kind == "edit" else "Viewing")
             if kind == "image":
                 self.image.set_from_pixbuf(result)
                 self.preview_stack.set_visible_child_name("image")
             elif kind == "page":
-                self.show_page(result)
+                self.show_page(result, colors)
             elif kind == "edit":
                 content, edit_file = result
-                self.set_document(content, editable=True)
+                self.set_document(content, editable=True, colors=colors)
                 self.edit_file = edit_file
                 self.update_buttons()
-                self.document.grab_focus()
-                self.request_colors()
             else:
                 self.directory = kind == "directory"
                 self.set_document(result)
@@ -170,20 +182,41 @@ class Inspector:
         self.window.async_call(operation, lambda value: current(callback, value),
                                lambda exc: current(on_error, exc))
 
-    def set_document(self, content, *, editable=False, at_end=False):
-        self.document.set_editable(editable)
-        self.document.set_cursor_visible(editable)
+    def set_document(self, content, *, editable=False, at_end=False, colors=()):
+        if colors:
+            self.preview_stack.set_visible_child_name("loading")
         self.buffer.set_enable_undo(False)
         self.buffer.set_text(content)
         self.buffer.set_enable_undo(editable)
         self.buffer.set_modified(False)
-        self.preview_stack.set_visible_child_name("text")
-        self.scroll_document(at_end)
+
+        def reveal():
+            self.document.set_editable(editable)
+            self.document.set_cursor_visible(editable)
+            self.preview_stack.set_visible_child_name("text")
+            self.scroll_document(at_end)
+            self.document.grab_focus()
+
+        if colors:
+            status = self.status.get_text()
+            self.status.set_text("Highlighting…")
+
+            def highlighted():
+                self.status.set_text(status)
+                reveal()
+
+            self.apply_colors(self.color_serial, colors, highlighted)
+        else:
+            reveal()
 
     def scroll_document(self, at_end):
         where = self.buffer.get_end_iter() if at_end else self.buffer.get_start_iter()
         self.buffer.place_cursor(where)
-        self.document.scroll_to_mark(self.buffer.get_insert(), 0, True, 0, float(at_end))
+        if at_end:
+            self.document.scroll_to_mark(self.buffer.get_insert(), 0, True, 0, 1)
+        else:
+            adjustment = self.document_scroll.get_vadjustment()
+            adjustment.set_value(adjustment.get_lower())
 
     def update_buttons(self):
         self.toggle_button.set_label("View  F3" if self.editing else "Edit  F4")
@@ -257,18 +290,16 @@ class Inspector:
 
         self.run_io(write, saved, failed)
 
-    def show_page(self, page, *, at_end=False):
+    def show_page(self, page, colors, *, at_end=False):
         self.cancel_colors()
         self.page = page
-        self.set_document(page.text, at_end=at_end)
         self.update_buttons()
         if page.last:
             kind = "Hex · " if page.binary else ""
             self.status.set_text(f"{kind}Bytes {page.start + 1:,}–{page.end:,} of {page.size:,}")
         else:
             self.status.set_text("Hex view" if page.binary else "Viewing")
-        if not page.binary and page.size <= HIGHLIGHT_MAX_BYTES:
-            self.request_colors()
+        self.set_document(page.text, at_end=at_end, colors=colors)
 
     def load_page(self, number, *, at_end=False):
         page = self.page
@@ -280,17 +311,20 @@ class Inspector:
         self.status.set_text("Reading…")
         self.update_buttons()
 
-        def shown(result):
+        def read():
+            result = read_page(path, number)
+            return result, page_colors(path, result)
+
+        def shown(value):
             self.loading_page = False
-            self.show_page(result, at_end=at_end)
-            self.document.grab_focus()
+            self.show_page(*value, at_end=at_end)
 
         def failed(exc):
             self.loading_page = False
             self.status.set_text(f"Could not read this section. {exc}")
             self.update_buttons()
 
-        self.run_io(lambda: read_page(path, number), shown, failed)
+        self.run_io(read, shown, failed)
         return True
 
     def page_at_edge(self, backwards):
@@ -377,12 +411,10 @@ class Inspector:
                                    lambda _exc: self.apply_colors(serial, []))
         return False
 
-    def apply_colors(self, serial, spans):
+    def apply_colors(self, serial, spans, on_done=None):
         if serial != self.color_serial:
             return
         self.buffer.remove_all_tags(*self.buffer.get_bounds())
-        if not spans:
-            return
         pending = iter(spans)
 
         def apply_batch():
@@ -396,6 +428,11 @@ class Inspector:
                     self.color_tags[color] = tag
                 self.buffer.apply_tag(tag, self.buffer.get_iter_at_offset(start),
                                       self.buffer.get_iter_at_offset(end))
-            return len(batch) == 256
+            if len(batch) == 256:
+                return True
+            if on_done is not None:
+                on_done()
+            return False
 
-        GLib.idle_add(apply_batch)
+        if spans:
+            GLib.idle_add(apply_batch)

@@ -73,5 +73,12 @@ class DocumentTests(unittest.TestCase):
         colors = {source[start:end]: color for start, end, color in syntax_colors("file.md", source)}
         self.assertIn("def", colors)
         self.assertIn("greet", colors)
-        self.assertNotEqual(colors["def"], colors["Prose"])
+        self.assertNotIn("Prose", colors)
         self.assertEqual(syntax_colors("file.py", "x" * (HIGHLIGHT_MAX_BYTES + 1)), [])
+
+    @unittest.skipIf(get_lexer_for_filename is None, "Pygments is not installed")
+    def test_uses_filename_to_keep_plain_text_uncolored(self):
+        source = "def greet():\n    return 'hello'\n"
+        self.assertEqual(syntax_colors("greeting.txt", source), [])
+        self.assertEqual(syntax_colors("greeting", "#!/usr/bin/env python3\n" + source), [])
+        self.assertTrue(syntax_colors("greeting.py", source))
