@@ -480,6 +480,41 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert not window.operations.button.has_css_class("transfer-alert")
                     checks.append("background conflict alerts in Transfers and Size differs skips equal files")
                     pane = window.panes[0]
+                    pane.focus_file_path(child / "draft.md")
+                    dialog = window.operations.copy(same_folder=True)
+                    fields = widget_children(dialog.get_child())[1]
+                    destination = widget_children(fields)[3]
+                    destination.set_text(str(child / "draft0-copy.md"))
+                    destination.emit("activate")
+                    step["number"] = 60
+                    return True
+                if controls_only and step["number"] == 60:
+                    pane, destination_pane = window.panes
+                    copied = child / "draft0-copy.md"
+                    if (str(copied) not in pane.path_to_stores
+                            or any("loading" in panel.count.get_text().lower() for panel in window.panes)):
+                        return True
+                    assert copied.read_bytes() == (child / "draft.md").read_bytes()
+                    assert pane.current_path() == child / "mystery.blob", pane.current_path()
+                    checks.append("same-folder copy selects the next original file after refreshing")
+                    destination_pane.focus_file_path(output / "draft.md")
+                    pane.focus_file_path(child / "note-04.txt")
+                    assert pane.toggle_mark_current(advance=False)
+                    pane.focus_file_path(child / "note-06.txt")
+                    assert pane.toggle_mark_current(advance=False)
+                    dialog = window.operations.copy()
+                    widget_children(dialog.get_child().get_last_child())[1].emit("clicked")
+                    step["number"] = 61
+                    return True
+                if controls_only and step["number"] == 61:
+                    pane, destination_pane = window.panes
+                    if str(output / "note-06.txt") not in destination_pane.path_to_stores:
+                        return True
+                    for name in ("note-04.txt", "note-06.txt"):
+                        assert (output / name).read_bytes() == (child / name).read_bytes()
+                    assert pane.current_path() == child / "note-07.txt", pane.current_path()
+                    assert destination_pane.current_path() == output / "draft.md", destination_pane.current_path()
+                    checks.append("copying marked files keeps the next source row and the destination cursor")
                     pane.navigate(child)
                     while pane.path != Path("/"):
                         pane.up()
@@ -1220,7 +1255,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     if cursor is None:
                         return True
                     assert window.panes[0].store[cursor][1] == child.name, (
-                        window.panes[0].store[cursor][1], window.panes[0].pending_restore_name,
+                        window.panes[0].store[cursor][1], window.panes[0].pending_restore_path,
                         window.panes[0].count.get_text(), window.panes[0].cursor_logical())
                     samples = step["parent_scroll_samples"]
                     assert samples and samples[-1][0] % window.panes[0].item_pitch() == 0, samples

@@ -289,13 +289,15 @@ class FileOperations:
         return self.transfer_dialog("move", same_folder)
 
     def transfer_dialog(self, operation, same_folder=False):
-        sources = self.window.active.gallery.selected_paths() if self.window.mode == "gallery" else (
-            [self.window.active.current_path()] if same_folder else self.window.active.operation_paths())
+        pane = self.window.active
+        gallery = self.window.mode == "gallery"
+        sources = pane.gallery.selected_paths() if gallery else (
+            [pane.current_path()] if same_folder else pane.operation_paths())
         sources = [Path(source) for source in sources if source is not None]
         if not sources:
             self.window.status.set_text(f"Select a file or mark files to {operation} (Insert or Ctrl+T).")
             return
-        suggested = sources[0] if same_folder else self.window.panes[1 - self.window.active.index].path
+        suggested = sources[0] if same_folder else self.window.panes[1 - pane.index].path
         dialog = Gtk.Window(transient_for=self.window, modal=True)
         dialog.set_title("Copy" if operation == "copy" else "Move / Rename")
         dialog.set_decorated(False)
@@ -389,7 +391,7 @@ class FileOperations:
                 destination, target_name = resolved
                 dialog.destroy()
                 job = self.start_transfer(sources, destination, target_name, operation,
-                                          background=in_background)
+                                          background=in_background, source_pane=None if gallery else pane)
                 if not in_background:
                     self.show_transfer_progress(job)
 
@@ -556,10 +558,14 @@ class FileOperations:
     def start_copy(self, sources, destination):
         return self.start_transfer(sources, destination)
 
-    def start_transfer(self, sources, destination, target_name=None, operation="copy", background=True):
+    def start_transfer(self, sources, destination, target_name=None, operation="copy", background=True,
+                       source_pane=None):
         job = Transfer(sources, destination, target_name=target_name, operation=operation,
                        interactive=True)
         job.background = background
+        if operation == "copy" and source_pane is not None:
+            job.copy_cursor_origin = (source_pane, self.window.shells.browser_state_tab,
+                                      source_pane.generation, source_pane.cursor_entry_path())
         self.jobs.append(job)
         self.pool.submit(job.run)
         self.window.status.set_text(f"{operation.title()} queued; you can keep navigating.")
@@ -571,6 +577,24 @@ class FileOperations:
 
             GLib.timeout_add_seconds(2, restore_footer)
         return job
+
+    def advance_copy_cursor(self, job):
+        origin = getattr(job, "copy_cursor_origin", None)
+        if origin is None:
+            return
+        job.copy_cursor_origin = None
+        pane, tab, generation, cursor_path = origin
+        if (job.status != "completed" or (job.skipped and not job.files)
+                or self.window.shells.browser_state_tab is not tab or pane.generation != generation
+                or pane.content_stack.get_visible_child_name() != "files"
+                or pane.cursor_entry_path() != cursor_path):
+            return
+        sources = {str(source) for source in job.sources}
+        last = next((index for index in range(len(pane.entries) - 1, -1, -1)
+                     if pane.entries[index][3] in sources), None)
+        if last is not None:
+            next_row = min(last + 1, len(pane.entries) - 1)
+            pane.focus_file_path(pane.entries[next_row][3], select_only=True)
 
     def update(self):
         running = [job for job in self.jobs if job.status in {"queued", "copying", "moving", "conflict", "deleting"}]
@@ -587,6 +611,8 @@ class FileOperations:
                     GLib.timeout_add(180, lambda: (display.beep(), False)[1])
             if job.status in {"completed", "failed", "cancelled"} and not getattr(job, "announced", False):
                 job.announced = True
+                if job.operation == "copy":
+                    self.advance_copy_cursor(job)
                 if job.status == "failed" and getattr(job, "background", True):
                     self.alert = True
                     display = Gdk.Display.get_default()
@@ -595,8 +621,9 @@ class FileOperations:
                         GLib.timeout_add(180, lambda: (display.beep(), False)[1])
                 for pane in self.window.panes:
                     if pane.results_active:
-                        changed_tree = (any(Path(source).is_relative_to(pane.path)
-                                            for source in job.sources)
+                        changed_tree = ((job.operation != "copy" and
+                                         any(Path(source).is_relative_to(pane.path)
+                                             for source in job.sources))
                                         or (job.destination is not None and
                                             Path(job.destination).is_relative_to(pane.path)))
                         if pane.results_scope == "indexed" or changed_tree:
@@ -607,6 +634,9 @@ class FileOperations:
                         refresh_paths.extend(Path(source).parent for source in job.sources)
                     if any(os.path.abspath(os.fspath(pane.path)) == os.path.abspath(os.fspath(path))
                            for path in refresh_paths):
+                        if job.operation == "copy":
+                            pane.refresh()
+                            continue
                         selected_name = (getattr(job, "restore_name", None)
                                          if job.operation == "delete" and pane.index == job.source_pane_index
                                          else None)

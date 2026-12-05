@@ -142,7 +142,7 @@ class Pane(Box):
         self.scan_rows = []
         self.scan_flush_source = 0
         self.placeholder_source = 0
-        self.pending_restore_name = None
+        self.pending_restore_path = None
         # IconView otherwise gives fallback fonts (for example Japanese names)
         # taller cells, breaking the fixed-height two-column navigation grid.
         self.row_text_height = self.view.create_pango_layout("Ag").get_pixel_size()[1]
@@ -214,7 +214,11 @@ class Pane(Box):
         self.info_cache.clear()
         if path != self.path:
             self.marked_paths.clear()
-        restore_name = selected_name if selected_name is not None else self.path.name if path == self.path.parent else None
+        restore_path = None
+        if selected_name is not None:
+            restore_path = path.parent if selected_name == ".." else path / selected_name
+        elif path == self.path.parent:
+            restore_path = self.path
         self.generation += 1
         generation = self.generation
         requested_created = self.sort_key == "created"
@@ -228,7 +232,7 @@ class Pane(Box):
             self.placeholder_source = 0
         self.scan_rows = []
         self.listed_rows = []
-        self.pending_restore_name = restore_name
+        self.pending_restore_path = str(restore_path) if restore_path is not None else None
         if path != self.path:
             self.previous_path = self.path
         self.path = path
@@ -345,16 +349,15 @@ class Pane(Box):
         else:
             self.count.set_text(f"{len(rows)} entries" + (" · hidden included" if self.hidden else ""))
         self.window.refresh_folder_footer(self)
-        restore_found = (self.pending_restore_name is not None and
-                         any(row[1] == self.pending_restore_name for row in entries))
-        self.rebuild_entries(restore_name=self.pending_restore_name,
+        restore_found = any(row[3] == self.pending_restore_path for row in entries)
+        self.rebuild_entries(restore_path=self.pending_restore_path,
                              preserve=bool(old_entries and not restore_found and
                                            old_cursor_path in {row[3] for row in entries}))
         if keep_focus:
             self.view.grab_focus()
         self.window.refresh_file_footer(self)
-        if restore_found:
-            self.pending_restore_name = None
+        if not loading:
+            self.pending_restore_path = None
 
     def up(self):
         if self.results_active:
@@ -366,11 +369,12 @@ class Pane(Box):
         if self.results_active:
             self.window.repeat_find(self)
             return
-        current = self.cursor_logical()
-        name = self.entries[current][1] if current is not None else None
+        path = self.pending_restore_path or self.cursor_entry_path()
+        name = (".." if path == str(self.path.parent) else Path(path).name) if path else None
         self.navigate(self.path, selected_name=name)
 
     def begin_results(self, query, scope, preserve_marks=False, focus=True):
+        restore_path = None
         if not self.results_active:
             current = self.cursor_logical()
             self.results_restore_name = (self.entries[current][1]
@@ -378,6 +382,8 @@ class Pane(Box):
             self.results_saved_marks = self.marked_paths.copy()
         elif self.results_cancel is not None:
             self.results_cancel.set()
+            if preserve_marks:
+                restore_path = self.pending_restore_path or self.cursor_entry_path()
         self.results_serial += 1
         self.results_cancel = threading.Event()
         self.results_active = True
@@ -397,7 +403,7 @@ class Pane(Box):
         if self.search_row.get_visible():
             self.search_row.hide()
             self.search.set_text("")
-        self.pending_restore_name = None
+        self.pending_restore_path = restore_path
         self.results_row.show()
         self.show_result_rows(loading=True)
         if focus:
@@ -467,8 +473,12 @@ class Pane(Box):
         self.count.set_text(summary)
         scope_label = "this tree" if self.results_scope == "tree" else "indexed files"
         self.results_label.set_text(f"FIND  {self.results_query}  ·  {scope_label}  ·  {summary}")
-        self.rebuild_entries(preserve=bool(old_entries and current is not None and
-                                           str(current) in {row[3] for row in entries}))
+        paths = {row[3] for row in entries}
+        restore_found = self.pending_restore_path in paths
+        self.rebuild_entries(restore_path=self.pending_restore_path,
+                             preserve=not restore_found and str(current) in paths)
+        if not loading:
+            self.pending_restore_path = None
         if self is self.window.active and self.window.mode in {"files", "gallery"}:
             selected = self.selected_paths()
             self.window.selection = selected[0] if selected else None
@@ -591,12 +601,31 @@ class Pane(Box):
         has_cursor, path, _cell = self.view.get_cursor()
         return self.store_to_logical.get(path.get_indices()[0]) if has_cursor else None
 
-    def focus_file_path(self, path=None):
+    def cursor_entry_path(self):
+        logical = self.model_pending_target
+        if logical is None:
+            logical = self.cursor_logical()
+        return self.entries[logical][3] if logical is not None and logical < len(self.entries) else None
+
+    def focus_file_path(self, path=None, *, select_only=False):
+        if select_only:
+            self.pending_restore_path = None
         positions = self.path_to_stores.get(str(path), ()) if path is not None else ()
         if positions:
             logical = self.store_to_logical.get(positions[0])
             position = self.store_position(logical) if logical is not None else None
             cursor = Gtk.TreePath.new_from_indices([position]) if position is not None else None
+        elif select_only:
+            logical = next((i for i, row in enumerate(self.entries) if row[3] == str(path)), None)
+            if logical is not None:
+                self.view.handler_block(self.cursor_handler)
+                self.view.unselect_all()
+                self.view.handler_unblock(self.cursor_handler)
+                self.unloaded_selected_paths.clear()
+                self.model_pending_target = logical
+                self.model_pending_select = True
+                self.model_pending_range = None
+            return
         else:
             cursor = self.view.get_cursor()[1]
             if cursor is None and self.store:
@@ -604,9 +633,13 @@ class Pane(Box):
         if cursor is None:
             return
         selected = self.selected_model_paths()
+        if select_only:
+            self.model_pending_target = None
+            self.model_pending_select = False
+            self.model_pending_range = None
         self.view.handler_block(self.cursor_handler)
         self.view.set_cursor(cursor, None, False)
-        if len(selected) <= 1:
+        if select_only or len(selected) <= 1:
             self.view.unselect_all()
             self.unloaded_selected_paths.clear()
             self.view.select_path(cursor)
@@ -747,6 +780,7 @@ class Pane(Box):
             next_top = min(self.max_top(), max(top + step, target - 2 * capacity + 1))
         else:
             next_top = top
+        self.pending_restore_path = None
         self.model_pending_target = None
         self.model_pending_range = None
         if target == current:
@@ -869,7 +903,7 @@ class Pane(Box):
         self.view.handler_unblock(self.cursor_handler)
         self.selected()
 
-    def rebuild_entries(self, restore_name=None, preserve=False):
+    def rebuild_entries(self, restore_path=None, preserve=False):
         selected = self.selected_model_paths() if preserve else set()
         if preserve:
             selected.intersection_update(row[3] for row in self.entries)
@@ -900,8 +934,7 @@ class Pane(Box):
                 while self.model_next_start < self.model_rows():
                     self.append_model_page()
         if self.entries:
-            restored = next((i for i, row in enumerate(self.entries)
-                             if restore_name is not None and row[1] == restore_name), None)
+            restored = next((i for i, row in enumerate(self.entries) if row[3] == restore_path), None)
             kept = next((i for i, row in enumerate(self.entries)
                          if cursor_target is not None and row[3] == cursor_target), None)
             index = (pending_target if pending_target is not None else
@@ -1218,7 +1251,7 @@ class Pane(Box):
             self.model_pending_select = False
             self.model_pending_range = None
         if _:
-            self.pending_restore_name = None
+            self.pending_restore_path = None
         logical = self.cursor_logical()
         if logical is not None:
             self.selection_anchor = logical
