@@ -108,7 +108,7 @@ entry.command-entry.command-no-action { background-color:$dialog_background; }
 .inspector-footer { border-top:1px solid $border; min-height:38px; }
 .inspector-loading { background:$surface; }
 textview.inspector-document, textview.inspector-document text {
-    font-family:'$family'; font-size:${files_px}px; font-weight:${files_weight};
+    font-family:'$family'; font-size:${file_text_px}px; font-weight:${files_weight};
 }
 .inspector-details { background:$surface; border-left:1px solid $border; padding:8px; }
 .gallery-tile { background:$surface; border:1px solid $border; border-radius:3px; padding:8px; }

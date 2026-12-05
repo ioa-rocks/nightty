@@ -129,9 +129,8 @@ recovery shell with `exit`.
 Colors, font sizes and file name weight live in [appearance.json](appearance.json).
 The Commander address and command-line focus underlines use `palette.focus`.
 The terminal uses the configured font family, pixel size and weight. The file
-list uses the same font with a quarter-pixel raster adjustment that preserves
-capital strokes without increasing row height. The viewer and editor use the
-terminal's font settings. The default
+list, viewer and editor use the same font with a quarter-pixel raster adjustment
+that preserves capital strokes. The default
 font is DejaVu Sans Mono at 26 pixels, regular weight, close to the font resolved
 from the operator's Kitty `monospace` setting at 20 points on a 96 DPI display.
 The palette matches the operator's MC skin through Kitty's Solarized colors:
