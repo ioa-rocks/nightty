@@ -1010,10 +1010,21 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.panes[1].path == output
                     checks.extend(["gallery copy", "expanded image and metadata", "pane positions preserved"])
                     screenshot("inspect-image")
-                    window.close_inspector()
+                    left, right = window.panes
+                    right_cursor = right.view.get_cursor()[1]
+                    assert right_cursor is not None
+                    was_selected = right.view.path_is_selected(right_cursor)
+                    change_selection = right.view.unselect_path if was_selected else right.view.select_path
+                    change_selection(right_cursor)
+                    assert window.key(window, argparse.Namespace(keyval=Gdk.KEY_Escape, state=0))
                     assert window.mode == "gallery"
-                    assert window.active.gallery.selected_paths() == [child / "visual.png"]
-                    assert window.active.selected_paths() == [child / "visual.png"]
+                    assert window.active is left
+                    assert window.get_focus().is_ancestor(left.gallery.flow)
+                    assert left.gallery.selected_paths() == [child / "visual.png"]
+                    assert left.selected_paths() == [child / "visual.png"]
+                    restore_selection = right.view.select_path if was_selected else right.view.unselect_path
+                    restore_selection(right_cursor)
+                    checks.append("Escape restores the image's pane after an inactive pane selection change")
                     window.preview(child / "README.md")
                     step["number"] = 4
                 elif number == 4:

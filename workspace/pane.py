@@ -1219,19 +1219,13 @@ class Pane(Box):
             self.model_pending_range = None
         if _:
             self.pending_restore_name = None
-        self.window.activate_pane(self, update=getattr(self.window, "active", self) is not self)
         logical = self.cursor_logical()
         if logical is not None:
             self.selection_anchor = logical
-        selected = self.selected_paths()
-        self.window.selection = selected[0] if selected else None
-        if selected:
-            item = next(path for path in self.view.get_selected_items()
-                        if self.store[path][1] != "..")
-            size = self.store[item][2]
-            self.window.status.set_text(str(selected[0]) + (f" · {size}" if size else ""))
-        else:
-            self.window.status.set_text(str(self.path))
+        # Model updates can emit selection changes in a pane that has no focus.
+        if self is self.window.active and self.window.mode == "files":
+            selected = self.selected_paths()
+            self.window.selection = selected[0] if selected else None
         self.window.refresh_file_footer(self)
         if self.index == 0 and getattr(self.window, "quick_enabled", False) and self.window.mode == "files":
             self.window.update_quick_view()
