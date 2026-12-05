@@ -1043,12 +1043,15 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert terminal.workspace_tab_button.get_label() == "Fix <parser> & add tests"
                     window.shells.select(0)
                     step["other_tab_label"] = window.shells.current.workspace_tab_button.get_label()
-                    terminal.feed_child(b"printf '\\033]0;Review terminal title support\\007'\n")
+                    terminal.feed_child(b"printf '\\033]0;Review terminal title support | Nightty\\007'\n")
                     step["number"] = 6.1
                 elif number == 6.1:
                     terminal = window.shells.terminals[1][0]
                     if terminal.workspace_tab_button.get_label() != "Review terminal title support":
                         return True
+                    assert terminal.workspace_tab_button.get_tooltip_text() == (
+                        f"Review terminal title support | Nightty\n{terminal.workspace_cwd}"
+                    )
                     assert window.shells.current is window.shells.terminals[0][0]
                     assert window.shells.current.workspace_tab_button.get_label() == step["other_tab_label"]
                     terminal.feed_child(b"printf '\\033]2;\\007'\n")
@@ -1059,7 +1062,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         return True
                     assert terminal.workspace_tab_button.get_tooltip_text() == str(terminal.workspace_cwd)
                     window.shells.select(1)
-                    checks.append("OSC titles update background Shell tabs, preserve Project labels, and clear to the folder")
+                    checks.append("OSC titles update background tabs, omit the Nightty suffix, and clear to the folder")
                     shell_tab = window.shells.terminals[1][0]
                     shell_tab.workspace_browser["paths"] = (bulk, output)
                     generation = tuple(pane.generation for pane in window.panes)

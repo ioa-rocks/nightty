@@ -383,7 +383,7 @@ class Window(Gtk.ApplicationWindow):
         folder = folder or terminal.workspace_browser["paths"][0]
         path_label = self.display_path(folder) if mode in {"files", "gallery"} else str(folder)
         suffix = " · done" if terminal.workspace_exited else ""
-        tab_label = (title or path_label) + suffix
+        tab_label = (title.removesuffix(" | Nightty") or path_label) + suffix
         control = terminal.workspace_tab_button
         if control.get_label() != tab_label:
             control.set_label(tab_label)
