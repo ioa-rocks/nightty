@@ -98,17 +98,6 @@ class Pane(Box):
         self.location_bar.add_overlay(self.find_button)
         toolbar.pack_start(self.location_bar, True, True, 0)
         self.pack_start(toolbar, False, False, 0)
-        self.search_row = Box(spacing=6, margin=7)
-        self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Go to filename in this folder")
-        self.search.connect("changed", self.search_changed)
-        self.search.connect("activate", lambda *_: self.hide_search())
-        connect_key(self.search, self.search_key)
-        self.search_row.pack_start(self.search, True, True, 0)
-        self.search_result = label("", "muted")
-        self.search_row.pack_start(self.search_result, False, False, 0)
-        self.search_row.pack_start(button("×", self.hide_search), False, False, 0)
-        self.pack_start(self.search_row, False, False, 0)
         self.results_active = False
         self.results_serial = 0
         self.results_cancel = None
@@ -211,7 +200,27 @@ class Pane(Box):
         self.status.set_selectable(False)
         # Keep the footer steady when a fallback font has taller CJK glyphs.
         self.status.set_size_request(-1, math.ceil(self.window.appearance["fonts"]["small_px"] * 1.5))
-        self.status_box.pack_start(self.status, False, False, 0)
+        self.search_row = Box(spacing=6)
+        self.search = Gtk.SearchEntry(placeholder_text="Go to filename")
+        self.search.add_css_class("quick-goto")
+        self.search.connect("changed", self.search_changed)
+        self.search.connect("activate", lambda *_: self.hide_search())
+        connect_key(self.search, self.search_key)
+        self.search_row.pack_start(self.search, True, True, 0)
+        self.search_result = label("", "muted")
+        self.search_result.set_selectable(False)
+        self.search_row.pack_start(self.search_result, False, False, 0)
+        close_search = button("×", self.hide_search)
+        close_search.add_css_class("quick-goto-close")
+        close_search.set_has_frame(False)
+        close_search.set_tooltip_text("Close quick goto (Esc)")
+        close_search.update_property([Gtk.AccessibleProperty.LABEL], ["Close quick goto"])
+        self.search_row.pack_start(close_search, False, False, 0)
+        # Measure both pages so quick goto never changes the file list height.
+        self.status_stack = Gtk.Stack()
+        self.status_stack.add_child(self.status)
+        self.status_stack.add_child(self.search_row)
+        self.status_box.pack_start(self.status_stack, False, False, 0)
         folder_row = Box(spacing=12)
         self.folder_path = label("", "footer-folder")
         self.folder_path.set_selectable(False)
@@ -223,12 +232,11 @@ class Pane(Box):
         self.pack_start(self.status_box, False, False, 0)
         self.count = label("Loading…", "muted")
         self.count.set_selectable(False)
-        self.search_row.hide()
 
     def navigate(self, path, selected_name=None, *, keep_position=False):
         if self.results_active:
             self.leave_results()
-        if self.search_row.get_visible() and not keep_position:
+        if self.search_visible and not keep_position:
             self.hide_search()
         path = Path(path).expanduser()
         if not path.is_absolute():
@@ -421,9 +429,8 @@ class Pane(Box):
         if self.placeholder_source:
             GLib.source_remove(self.placeholder_source)
             self.placeholder_source = 0
-        if self.search_row.get_visible():
-            self.search_row.hide()
-            self.search.set_text("")
+        if self.search_visible:
+            self.hide_search(restore_focus=False)
         self.pending_restore_path = None
         self.displayed_directory = None
         self.results_row.show()
@@ -567,17 +574,22 @@ class Pane(Box):
             if self.content_stack.get_visible_child_name() == "gallery":
                 self.gallery.show()
 
+    @property
+    def search_visible(self):
+        return self.status_stack.get_visible_child() is self.search_row
+
     def show_search(self):
         self.window.set_mode("files")
         self.window.activate_pane(self, update=self.window.active is not self)
-        self.search_row.show()
+        self.status_stack.set_visible_child(self.search_row)
         self.search.grab_focus()
         self.search.select_region(0, -1)
 
-    def hide_search(self):
-        self.search_row.hide()
+    def hide_search(self, *, restore_focus=True):
+        self.status_stack.set_visible_child(self.status)
         self.search.set_text("")
-        self.view.grab_focus()
+        if restore_focus:
+            self.view.grab_focus()
 
     def search_changed(self, *_):
         query = self.search.get_text().casefold().strip()

@@ -303,10 +303,11 @@ search again; Escape or Close returns to the original folder. This search finds
   keep the focused choice visible. Each popup points to its header control.
 - Alt+1 / Alt+2 also open Places for the left / right pane. Alt+F1 / Alt+F2
   work when the desktop passes them through (GNOME normally reserves both).
-- Alt+S: quick goto by filename in the active pane; Escape closes it. Names
-  starting with the query take priority in case-insensitive alphabetical
-  order. If none starts with the query, the cursor goes to the first name
-  containing it in pane order. The GTK floating type-ahead box is disabled.
+- Alt+S: quick goto by filename in the active pane's footer. Enter or Escape
+  returns to the file list. Names starting with the query take priority in
+  case-insensitive alphabetical order. If none starts with the query, the
+  cursor goes to the first name containing it in pane order. The GTK floating
+  type-ahead box is disabled.
 - Alt+F7 / Ctrl+Shift+F or the pane magnifier: search the current tree live or
   search indexed filenames everywhere through plocate
 - Tab / Shift+Tab: switch browser panes and keep keyboard focus in the selected

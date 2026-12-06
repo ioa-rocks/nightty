@@ -1581,7 +1581,7 @@ class Window(Gtk.ApplicationWindow):
                 self.shells.paste_clipboard(terminal)
         elif ctrl and key.lower() == "q":
             self.quit()
-        elif key == "Escape" and self.mode == "files" and self.active.search_row.get_visible():
+        elif key == "Escape" and self.mode == "files" and self.active.search_visible:
             self.active.hide_search()
         elif key == "Escape" and self.mode == "files" and self.active.results_active:
             self.active.close_results()

@@ -118,8 +118,9 @@ def on_resize(widget, callback):
 
 def text_has_focus(focus):
     return (focus is not None and
-            (isinstance(focus, (Gtk.Entry, Gtk.TextView, Vte.Terminal))
+            (isinstance(focus, (Gtk.Entry, Gtk.SearchEntry, Gtk.TextView, Vte.Terminal))
              or focus.get_ancestor(Gtk.Entry) is not None
+             or focus.get_ancestor(Gtk.SearchEntry) is not None
              or focus.get_ancestor(Gtk.TextView) is not None))
 
 

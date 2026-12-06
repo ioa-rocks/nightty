@@ -102,6 +102,9 @@ textview, textview text { background:$surface; color:$foreground; font-size:${ui
 .footer-marked { color:$marked; font-family:'$family'; font-size:${small_px}px; font-weight:700; }
 .footer-folder { color:$muted; font-family:'$family'; font-size:${small_px}px; }
 .footer-folder-stats { color:$subtle; font-family:'$family'; font-size:${small_px}px; }
+entry.quick-goto { background:$background; color:$foreground; border:0; border-radius:0; box-shadow:none; outline:0; min-width:0; min-height:0; padding:0 6px; font-family:'$family'; font-size:${small_px}px; }
+entry.quick-goto:focus-within { background-image:linear-gradient(to top, $focus 0px, $focus 1px, transparent 1px); }
+button.quick-goto-close { min-width:0; min-height:0; padding:0 5px; font-size:${small_px}px; }
 .command-row { background:$surface; padding:3px 6px; }
 .command-prompt { color:$accent; font-family:'$family'; font-size:${files_px}px; }
 entry.command-entry { background:$surface; background-image:none; border:0; border-radius:0; box-shadow:none; outline:0; padding:2px; }
