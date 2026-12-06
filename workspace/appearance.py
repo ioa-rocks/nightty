@@ -21,6 +21,7 @@ HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 FONT_FAMILY = re.compile(r"[a-zA-Z0-9 _-]{1,64}\Z")
 
 CSS = Template("""
+@define-color pane_rule mix($background, $accent, 0.45);
 window { background:$background; color:$foreground; font-size:${ui_px}px; }
 headerbar, headerbar:backdrop { background:$header; background-image:none; color:$header_text; border-bottom:1px solid $border; box-shadow:none; }
 headerbar button { background:transparent; color:$header_text; border:0; border-radius:0; padding:4px 9px; box-shadow:none; }
@@ -41,6 +42,7 @@ button.pane-header-control:focus { background:$background; color:$foreground; }
 .pane-toolbar { background:$surface; }
 button.pane-address-control { min-width:28px; min-height:28px; margin:2px; }
 entry.pane-address-entry { background:$surface; background-image:none; border:0; border-radius:0; box-shadow:none; outline:0; padding-left:8px; padding-right:36px; }
+.pane-active entry.pane-address-entry { background-color:mix($surface, $muted, 0.13); }
 entry.pane-address-entry:focus,
 entry.pane-address-entry:focus-within { background-image:linear-gradient(to top, $focus 0px, $focus 2px, transparent 2px); }
 .pane-menu-item { min-width:260px; padding:6px 12px; }
@@ -84,13 +86,11 @@ textview, textview text { background:$surface; color:$foreground; font-size:${ui
 .muted { color:$muted; font-size:${small_px}px; }
 .heading { font-size:${heading_px}px; font-weight:600; color:$foreground; }
 .section { font-size:${small_px}px; font-weight:600; color:$muted; }
-.pane-list-rule { background:$directory; min-height:2px; }
-.pane-content-left { border-left:2px solid $directory; }
-.pane-content-right { border-right:2px solid $directory; }
+.pane-content { border-top:1px solid @pane_rule; }
+.pane-file-list { background:$background; padding-top:8px; }
+.pane-column-rule { color:@pane_rule; }
 .footer-box { background:$surface; border:1px solid $directory; padding:3px 8px; }
-.footer-box.pane-footer-left, .footer-box.pane-footer-right { border-top-width:0; }
-.footer-box.pane-footer-left { border-left-width:2px; border-right-width:0; }
-.footer-box.pane-footer-right { border-left-width:0; border-right-width:2px; }
+.footer-box.pane-footer { border-width:1px 0; border-color:@pane_rule; }
 .footer-details { color:$foreground; font-family:'$family'; font-size:${small_px}px; }
 .footer-marked { color:$marked; font-family:'$family'; font-size:${small_px}px; font-weight:700; }
 .footer-folder { color:$muted; font-family:'$family'; font-size:${small_px}px; }
@@ -101,9 +101,11 @@ entry.command-entry { background:$surface; background-image:none; border:0; bord
 entry.command-entry:focus,
 entry.command-entry:focus-within { background-image:linear-gradient(to top, $focus 0px, $focus 2px, transparent 2px); }
 entry.command-entry.command-no-action { background-color:$dialog_background; }
-.pane-active { border-top:2px solid $accent; }
-.pane-inactive { border-top:2px solid $surface; }
-.file-split > separator { min-width:3px; background:$background; border-left:2px solid $directory; border-right:2px solid $directory; }
+.file-split > separator {
+    min-width:7px; border:0; box-shadow:none; background-color:$background;
+    background-image:linear-gradient($border, $border);
+    background-size:1px 100%; background-position:center; background-repeat:no-repeat;
+}
 .inspector-toolbar, .inspector-footer { background:$surface; padding:4px 8px; }
 .inspector-toolbar { border-bottom:1px solid $border; }
 .inspector-footer { border-top:1px solid $border; min-height:38px; }

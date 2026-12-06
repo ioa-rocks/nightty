@@ -651,8 +651,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         step["footer_check_started"] = True
                         return True
                     left, right = window.panes
-                    left_y = left.list_end.translate_coordinates(window.file_panes, 0, 0)[1]
-                    right_y = right.list_end.translate_coordinates(window.file_panes, 0, 0)[1]
+                    left_y = left.status_box.translate_coordinates(window.file_panes, 0, 0)[1]
+                    right_y = right.status_box.translate_coordinates(window.file_panes, 0, 0)[1]
                     assert left_y == right_y, (left_y, right_y,
                         left.status_box.get_allocated_height(), right.status_box.get_allocated_height())
                     assert (left.status_box.get_height(), left.scroll.get_height(), left.capacity) == step["footer_before"]

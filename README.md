@@ -30,13 +30,12 @@ optional agent backend. The existing browser AgentConsole remains independent.
   the visible range so the last screen fills both columns when enough files exist.
   File rows use a fixed height based on the configured font, including for names
   rendered with Japanese or other fallback fonts.
-  A double line
-  separates panes and a single line separates filename columns. Clicking blank
-  pane space focuses
-  the nearest entry. Each pane header starts with a flat one-letter sort control
-  and a monochrome list/gallery control. A location star sits beside them;
-  the Find magnifier sits inside the editable path field. Lowercase sort letters
-  mean ascending, uppercase descending:
+  A draggable single line separates the panes, and a subtler line separates
+  filename columns. The active pane has a lighter path field. Clicking blank
+  pane space focuses the nearest entry. Each pane header starts with a flat
+  one-letter sort control and a monochrome list/gallery control. A location star
+  sits beside them, and the Find magnifier sits inside the editable path field.
+  Lowercase sort letters mean ascending, uppercase descending:
   n/N for name, e/E for extension, s/S for size, m/M for modified time, and c/C
   for available creation time. Ascending name sort is case-sensitive, with A–Z
   before a–z within each group of directories and files. Locations include Home,
