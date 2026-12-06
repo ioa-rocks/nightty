@@ -140,7 +140,7 @@ class FileOperations:
 
     def delete(self):
         pane = self.window.active
-        sources = self.window.active.gallery.selected_paths() if self.window.mode == "gallery" else pane.operation_paths()
+        sources = pane.gallery.operation_paths() if self.window.mode == "gallery" else pane.operation_paths()
         sources = [Path(source) for source in sources]
         if not sources:
             self.window.status.set_text("Select a file or mark files to delete (Insert or Ctrl+T).")
@@ -290,7 +290,7 @@ class FileOperations:
     def transfer_dialog(self, operation, same_folder=False):
         pane = self.window.active
         gallery = self.window.mode == "gallery"
-        sources = pane.gallery.selected_paths() if gallery else (
+        sources = pane.gallery.operation_paths() if gallery else (
             [pane.current_path()] if same_folder else pane.operation_paths())
         sources = [Path(source) for source in sources if source is not None]
         if not sources:

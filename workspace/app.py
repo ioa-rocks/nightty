@@ -496,7 +496,7 @@ class Window(Gtk.ApplicationWindow):
             logical = pane.cursor_logical()
             row = pane.entries[logical] if logical is not None and logical < len(pane.entries) else None
         else:
-            selected = {str(path) for path in pane.gallery.selected_paths()}
+            selected = {str(path) for path in pane.gallery.operation_paths()}
             selected_child = pane.gallery.flow.get_focus_child()
             current = (str(selected_child.file_path) if selected_child is not None
                        and hasattr(selected_child, "file_path") else None)
@@ -1051,20 +1051,7 @@ class Window(Gtk.ApplicationWindow):
 
     def focus_active_browser(self):
         if self.mode == "gallery":
-            flow = self.active.gallery.flow
-            selected = flow.get_selected_children()
-            child = flow.get_focus_child() or (selected[-1] if selected else None)
-            if (child is None or not child.get_visible()
-                    or getattr(child, "is_placeholder", False)):
-                child = (selected[-1] if selected else None) or next(
-                    (item for item in widget_children(flow)
-                     if not getattr(item, "is_placeholder", False)), None)
-            if child is not None:
-                if not selected:
-                    flow.select_child(child)
-                child.grab_focus()
-            else:
-                flow.grab_focus()
+            self.active.gallery.focus_visible_card()
         else:
             self.active.view.grab_focus()
 
@@ -1100,8 +1087,11 @@ class Window(Gtk.ApplicationWindow):
             return self.active.move_by_key(self.active.view, argparse.Namespace(keyval=keyval, state=state))
         if self.mode != "gallery" or text_has_focus(focus):
             return False
-        if key not in {"Left", "Right", "Up", "Down", "Home", "End",
-                       "KP_Left", "KP_Right", "KP_Up", "KP_Down", "KP_Home", "KP_End"}:
+        modifiers = state & Gtk.accelerator_get_default_mod_mask()
+        mark = ((key in {"Insert", "KP_Insert"} and not modifiers)
+                or (key in {"t", "T"} and modifiers == Gdk.ModifierType.CONTROL_MASK))
+        if not mark and key not in {"Left", "Right", "Up", "Down", "Home", "End",
+                                    "KP_Left", "KP_Right", "KP_Up", "KP_Down", "KP_Home", "KP_End"}:
             return False
         return self.active.gallery.key(self.active.gallery.flow, argparse.Namespace(keyval=keyval, state=state))
 

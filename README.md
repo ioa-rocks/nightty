@@ -215,7 +215,9 @@ selected file's details or the selected count and size, then that pane's folder,
 entry count and available filesystem space. The command line below uses a
 `user@host:path$` prompt. F5 copies marked entries, or the current entry when
 nothing is marked, and advances the Files cursor past the copied entries. F6
-moves the entries. Gallery uses its own selection. Both dialogs
+moves the entries. In Gallery, Insert and Ctrl+T also toggle a mark and move
+down. Gallery file operations use marks when present and the card selection
+otherwise. Both dialogs
 show the source and an editable destination, with Yes, Background and Cancel.
 Yes shows progress with Switch to Background and Cancel, then closes on success.
 Shift+F5 suggests the

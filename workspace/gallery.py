@@ -45,6 +45,7 @@ class Gallery:
         self.scroll_snap_source = 0
         self.children_by_logical = []
         self.replicas_by_logical = {}
+        self.marked_paths = set()
         self.selection_syncing = False
         self.displayed_path = None
         self.build_waiting = False
@@ -76,7 +77,8 @@ class Gallery:
         connect_key(self.flow, self.key)
         connect_focus(self.flow, lambda _flow, _event: window.activate_pane(pane))
         connect_click(self.flow, lambda flow, event: self.click(flow, event))
-        self.scroll = scrolled(self.flow)
+        # Gallery scrolls by whole rows. The viewport must not animate to focused cards.
+        self.scroll = scrolled(Gtk.Viewport(child=self.flow, scroll_to_focus=False))
         on_resize(self.scroll, lambda _scroll, _allocation: self.resized())
         self.scroll.get_vadjustment().connect("value-changed", lambda _adjustment: self.scroll_changed())
         self.overlay = drawing_overlay(self.scroll, lambda scroll, context: self.draw_edge(scroll, context))
@@ -180,6 +182,25 @@ class Gallery:
                      if top <= child.gallery_row < top + self.capacity),
                     min(replicas, key=lambda child: abs(child.gallery_row - top)) if replicas else None)
 
+    def focus_visible_card(self):
+        flow = self.flow
+        top = self.top()
+        bottom = top + self.capacity
+        selected = flow.get_selected_children()
+        child = flow.get_focus_child()
+        if hasattr(child, "gallery_index"):
+            child = self.child_for_index(child.gallery_index, top)
+        if child is None or not top <= getattr(child, "gallery_row", -1) < bottom:
+            child = next((item for item in reversed(selected)
+                          if top <= getattr(item, "gallery_row", -1) < bottom),
+                         self.child_for_index(top, top))
+        if child is None:
+            flow.grab_focus()
+            return
+        if not selected:
+            flow.select_child(child)
+        child.grab_focus()
+
     def visible_bottom(self):
         flow = self.flow
         children = widget_children(flow)
@@ -273,35 +294,57 @@ class Gallery:
                 seen.add(child.file_path)
         return paths
 
+    def operation_paths(self):
+        return sorted(self.marked_paths) if self.marked_paths else self.selected_paths()
+
+    def toggle_mark(self, child):
+        path = child.file_path
+        marked = path not in self.marked_paths
+        if marked:
+            self.marked_paths.add(path)
+        else:
+            self.marked_paths.remove(path)
+        for replica in self.replicas_by_logical[child.gallery_index]:
+            if marked:
+                replica.add_css_class("gallery-marked")
+            else:
+                replica.remove_css_class("gallery-marked")
+        self.window.refresh_file_footer(self.pane)
+
     def key(self, flow, event):
-        if (self.window.mode != "gallery" or self.pane is not self.window.active or flow is not self.flow
-                or event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
-                                  | Gdk.ModifierType.SUPER_MASK)):
+        if self.window.mode != "gallery" or self.pane is not self.window.active or flow is not self.flow:
             return False
-        key = Gdk.keyval_name(event.keyval)
+        key = Gdk.keyval_name(event.keyval) or ""
+        modifiers = event.state & Gtk.accelerator_get_default_mod_mask()
+        mark = ((key in {"Insert", "KP_Insert"} and not modifiers)
+                or (key in {"t", "T"} and modifiers == Gdk.ModifierType.CONTROL_MASK))
+        if not mark and modifiers & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
+                                     | Gdk.ModifierType.SUPER_MASK):
+            return False
         if key in {"Tab", "ISO_Left_Tab"}:
             self.window.switch_browser_pane()
             return True
-        if key not in {"Left", "Right", "Up", "Down", "Home", "End",
-                       "KP_Left", "KP_Right", "KP_Up", "KP_Down", "KP_Home", "KP_End"}:
+        direction = "Down" if mark else key.removeprefix("KP_")
+        if direction not in {"Left", "Right", "Up", "Down", "Home", "End"}:
             return self.window.command_key(event)
         children = self.children_by_logical
         if not children:
             return True
         current = flow.get_focus_child()
-        if current not in children:
+        if not hasattr(current, "gallery_index"):
             selected = flow.get_selected_children()
             current = selected[-1] if selected else next((item for item in children if item is not None), None)
         if current is None:
-            if key.removeprefix("KP_") in {"Home", "End"}:
-                self.pending_target = 0 if key.removeprefix("KP_") == "Home" else len(children) - 1
+            if direction in {"Home", "End"}:
+                self.pending_target = 0 if direction == "Home" else len(children) - 1
             return True
+        if mark and not current.is_parent:
+            self.toggle_mark(current)
         index = current.gallery_index
         current_layout = (self.columns, self.capacity)
         new_layout = self.layout()
         capacity = new_layout[1]
         top = self.top()
-        direction = key.removeprefix("KP_")
         self.pending_target = None
         if direction == "Home":
             target_index = 0
@@ -363,6 +406,8 @@ class Gallery:
             return
         self.build_waiting = False
         same_folder = self.displayed_path == self.pane.path
+        if not same_folder:
+            self.marked_paths.clear()
         previous_top = self.top() if same_folder else 0
         self.columns, self.capacity = self.layout()
         self.serial += 1
@@ -410,6 +455,7 @@ class Gallery:
             entries += [(name, directory, size, path / name, False)
                         for name, directory, _symlink, size, _executable, _modified, _created in rows]
             restore_paths.intersection_update(entry[3] for entry in entries)
+            self.marked_paths.intersection_update(entry[3] for entry in entries)
             if not restore_paths and entries and previous_index is not None:
                 restore_paths.add(entries[min(previous_index, len(entries) - 1)][3])
             self.children_by_logical = [None] * len(entries)
@@ -506,6 +552,8 @@ class Gallery:
         child = Gtk.FlowBoxChild()
         child.gallery_pane = self.pane
         child.file_path, child.is_directory, child.is_parent = path, directory, parent
+        if path in self.marked_paths:
+            child.add_css_class("gallery-marked")
         connect_key(child, lambda _child, event, flow=self.flow: self.key(flow, event))
         connect_click(child, lambda item, event: self.click(item, event, item))
         child.set_size_request(310, 108)

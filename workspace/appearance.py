@@ -127,7 +127,18 @@ textview.inspector-document, textview.inspector-document text {
 .gallery-tile { background:$surface; border:1px solid $border; border-radius:3px; padding:8px; }
 .gallery-media-tile { padding-top:0; padding-bottom:0; }
 flowboxchild { border:2px solid transparent; }
-flowboxchild:selected { background:$accent; border-color:$accent; }
+flowboxchild:selected { background:transparent; }
+flowboxchild:selected > .gallery-tile { border-color:$accent; box-shadow:0 0 0 1px $accent; }
+flowboxchild:focus-visible { outline-width:0; }
+flowboxchild:focus-visible > .gallery-tile { border-color:$accent; }
+flowboxchild:selected:focus-visible > .gallery-tile {
+    border-color:mix($accent, $foreground, 0.35);
+    box-shadow:0 0 0 1px mix($accent, $foreground, 0.35);
+}
+flowboxchild.gallery-marked > .gallery-tile { border-color:$focus; box-shadow:0 0 0 1px $focus; }
+flowboxchild.gallery-marked:focus > .gallery-tile {
+    border-color:$accent; box-shadow:0 0 0 1px $focus;
+}
 .gallery-name { font-family:'$family'; font-size:${small_px}px; font-weight:${files_weight}; }
 .gallery-name.gallery-folder-name { font-size:${ui_px}px; }
 .gallery-parent { color:$directory; font-family:'$family'; font-size:64px; font-weight:900; }

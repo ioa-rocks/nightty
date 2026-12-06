@@ -1006,6 +1006,17 @@ def run_smoke(args, controls_only=False, capture_only=False):
                                 [(item.gallery_index, item.gallery_row) for item in window.gallery_flow.get_selected_children()],
                                 window.active.gallery.top(), window.gallery_flow.get_focus_child())
                     checks.append("Home and End reach both ends of the gallery")
+                    assert window.capture_browser_key(None, Gdk.KEY_Insert, 0, Gdk.ModifierType(0))
+                    focused = window.gallery_flow.get_focus_child()
+                    assert focused.gallery_index == 1
+                    assert window.capture_browser_key(None, Gdk.KEY_t, 0, Gdk.ModifierType.CONTROL_MASK)
+                    assert focused.has_css_class("gallery-marked")
+                    assert pane.gallery.operation_paths() == [focused.file_path]
+                    assert window.gallery_flow.get_focus_child().gallery_index == 2
+                    focused.grab_focus()
+                    assert window.capture_browser_key(None, Gdk.KEY_KP_Insert, 0, Gdk.ModifierType(0))
+                    assert not pane.gallery.marked_paths and not focused.has_css_class("gallery-marked")
+                    checks.append("Gallery Insert and Ctrl+T toggle file-operation marks and advance")
                     window.gallery_flow.unselect_all()
                     audio_tile = next(item for item in window.active.gallery.children_by_logical
                                       if item is not None and item.file_path.name == "zz-track.mp3")
@@ -1028,6 +1039,14 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.panes[1].content_stack.get_visible_child_name() == "files"
                     assert matches[0].get_allocated_width() > matches[0].get_allocated_height()
                     checks.append("gallery uses media previews, file type icons and a stable parent card")
+                    gallery = window.active.gallery
+                    adjustment = gallery.scroll.get_vadjustment()
+                    _, pitch, _ = geometry(gallery.flow, widget_children(gallery.flow))
+                    adjustment.set_value(3 * pitch)
+                    gallery.snap_scroll()
+                    scroll_changes = []
+                    handler = adjustment.connect("value-changed", lambda *_: scroll_changes.append(adjustment.get_value()))
+                    step["gallery_switch_scroll"] = (adjustment, handler, adjustment.get_value(), scroll_changes)
                     window.command_entry.grab_focus()
                     assert window.capture_browser_key(None, Gdk.KEY_Tab, 0, Gdk.ModifierType(0))
                     assert window.active is window.panes[1] and window.mode == "files"
@@ -1038,7 +1057,14 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     focus = window.get_focus()
                     assert focus is window.gallery_flow or focus.is_ancestor(window.gallery_flow)
                     checks.append("Tab keeps focus in mixed Gallery and Files panes")
-                    window.active.gallery.scroll.get_vadjustment().set_value(0)
+                    step["number"] = 2.4
+                    return True
+                elif number == 2.4:
+                    adjustment, handler, value, scroll_changes = step.pop("gallery_switch_scroll")
+                    adjustment.disconnect(handler)
+                    assert adjustment.get_value() == value and not scroll_changes, (value, scroll_changes)
+                    checks.append("Tab preserves the scrolled Gallery viewport throughout focus changes")
+                    adjustment.set_value(0)
                     step["number"] = 2.5
                     return True
                 elif number == 2.5:
