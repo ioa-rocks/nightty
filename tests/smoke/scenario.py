@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from workspace.app import Gdk, Gio, GLib, Gtk, Pango, Vte, Window, widget_children
 from workspace.cli import Application
-from workspace.gallery import geometry
+from workspace.gallery import THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, geometry
 from workspace.model import State
 
 from .fakes import FakeAgents
@@ -942,7 +942,19 @@ def run_smoke(args, controls_only=False, capture_only=False):
                             or not pdf_cards or pdf_cards[0].preview_image.get_paintable() is None):
                         return True
                     assert pane.gallery.columns == 2
-                    assert pdf_cards[0].preview_image.get_paintable().get_intrinsic_height() <= 80
+                    landscape = matches[0].preview_image
+                    page = pdf_cards[0].preview_image
+                    assert landscape.get_paintable().get_intrinsic_width() == THUMBNAIL_WIDTH
+                    assert page.get_paintable().get_intrinsic_height() == THUMBNAIL_HEIGHT
+                    if landscape.get_width() < THUMBNAIL_WIDTH or page.get_height() < THUMBNAIL_HEIGHT:
+                        return True
+                    folder_card = next(item for item in pane.gallery.children_by_logical
+                                       if item is not None and item.file_path == child / "assets")
+                    details_offsets = []
+                    for card in (matches[0], pdf_cards[0], folder_card):
+                        details = card.get_child().get_last_child()
+                        details_offsets.append(details.translate_coordinates(card, 0, 0))
+                    assert details_offsets[0] == details_offsets[1] == details_offsets[2], details_offsets
                     if widget_children(pane.gallery.flow)[0].get_allocated_height() < 108:
                         return True
                     assert widget_children(pane.gallery.flow)[0].get_allocated_height() == 108, (

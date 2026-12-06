@@ -54,9 +54,11 @@ optional agent backend. The existing browser AgentConsole remains independent.
 - Ctrl+I switches the active pane between Files and Gallery; the other pane
   keeps its own view. Tab changes the active pane without changing either view.
   Compact horizontal cards fill the left column before the right and show a
-  thumbnail, text excerpt or file type
-  icon, plus filename, type, size and image dimensions or modification time. The
-  parent directory appears as a large `..` instead of a folder card. Select
+  thumbnail, text excerpt or file type icon, plus filename, type, size and
+  image dimensions or modification time. The details line up beside a
+  fixed-width preview area. Image and PDF previews use more of the card while
+  folder icons stay compact. The parent directory appears as a
+  large `..` instead of a folder card. Select
   several items and use F5 to copy or F6 to move them to the other pane. F3 expands a selected
   file or folder with type, size, modified and available creation time,
   permissions, owner, location and filesystem space; Escape

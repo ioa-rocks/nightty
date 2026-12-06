@@ -3,13 +3,16 @@
 
 from datetime import datetime
 import math
-import textwrap
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from .previews import format_size, pdf_pixbuf
 from .widgets import (Box, connect_click, connect_focus, connect_key, drawing_overlay, on_resize,
                       scrolled, widget_children)
+
+
+THUMBNAIL_WIDTH = 160
+THUMBNAIL_HEIGHT = 96
 
 
 def geometry(flow, children):
@@ -520,25 +523,34 @@ class Gallery:
         tile = Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         tile.add_css_class("gallery-tile")
         preview = Gtk.Stack()
-        preview.set_size_request(92, 80)
+        kind = ("inode/directory" if directory else
+                Gio.content_type_guess(str(path), None)[0] or "application/octet-stream")
+        media = kind.startswith("image/") or kind == "application/pdf"
+        # Keep the details column aligned as previews of different sizes arrive.
+        preview_slot = Gtk.Overlay(width_request=THUMBNAIL_WIDTH,
+                                   height_request=THUMBNAIL_HEIGHT if media else 80)
+        preview_slot.add_overlay(preview)
+        preview_slot.set_clip_overlay(preview, True)
         if directory:
             image = Gtk.Image.new_from_icon_name("folder")
         else:
-            guessed_type = Gio.content_type_guess(str(path), None)[0] or "application/octet-stream"
-            type_icon = Gio.content_type_get_icon(guessed_type)
+            type_icon = Gio.content_type_get_icon(kind)
             image = (Gtk.Image.new_from_gicon(type_icon) if type_icon
                      else Gtk.Image.new_from_icon_name("text-x-generic"))
         image.set_pixel_size(64)
-        preview.add_named(image, "image")
+        preview.add_child(image)
         child.preview_image = image
-        excerpt = Gtk.Label(xalign=0, yalign=0)
-        excerpt.set_size_request(92, 80)
-        excerpt.set_wrap(True)
+        excerpt = Gtk.Label(xalign=0, yalign=0, wrap=True, lines=3,
+                            ellipsize=Pango.EllipsizeMode.END)
         excerpt.add_css_class("gallery-excerpt")
         preview.add_named(excerpt, "text")
-        tile.pack_start(preview, False, False, 0)
+        tile.pack_start(preview_slot, False, False, 0)
         details = Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         details.set_hexpand(True)
+        if media:
+            tile.add_css_class("gallery-media-tile")
+            details.set_margin_top(8)
+            details.set_margin_bottom(8)
         name_label = Gtk.Label(label=name, xalign=0)
         name_label.add_css_class("gallery-name")
         if directory:
@@ -566,19 +578,20 @@ class Gallery:
             modified = datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
             if directory:
                 return None, None, "Folder", modified
-            kind = Gio.content_type_guess(str(path), None)[0] or ""
             description = Gio.content_type_get_description(kind) or "File"
             summary = f"{description} · {format_size(size)}"
             if kind.startswith("image/"):
                 try:
                     _format, width, height = GdkPixbuf.Pixbuf.get_file_info(str(path))
                     dimensions = f"{width} × {height} px" if width and height else modified
-                    return "image", GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 92, 80, True), summary, dimensions
+                    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(path), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, True)
+                    return "image", pixbuf, summary, dimensions
                 except Exception:
                     return "icon", kind, summary, modified
             if kind == "application/pdf":
                 try:
-                    return "image", pdf_pixbuf(path, 80), summary, modified
+                    return "image", pdf_pixbuf(path, THUMBNAIL_HEIGHT), summary, modified
                 except Exception:
                     return "icon", kind, summary, modified
             if not (kind.startswith("text/") or kind in {
@@ -590,7 +603,7 @@ class Gallery:
             if b"\0" not in content:
                 words = " ".join(content.decode("utf-8", errors="replace").split())
                 if words:
-                    return "text", "\n".join(textwrap.wrap(words, width=14)[:3]), summary, modified
+                    return "text", words, summary, modified
             return "icon", kind, summary, modified
 
         def shown(result):
@@ -600,7 +613,11 @@ class Gallery:
             kind_label.set_text(summary)
             extra_label.set_text(extra)
             if kind == "image":
-                image.set_from_pixbuf(value)
+                picture = Gtk.Picture(paintable=Gdk.Texture.new_for_pixbuf(value), can_shrink=False,
+                                      halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+                preview.add_child(picture)
+                preview.set_visible_child(picture)
+                child.preview_image = picture
             elif kind == "text":
                 excerpt.set_text(value)
                 preview.set_visible_child_name("text")
