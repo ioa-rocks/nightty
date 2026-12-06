@@ -268,9 +268,9 @@ search again; Escape or Close returns to the original folder. This search finds
   shell prompt, syncing an idle shell to the active pane's folder. During a
   foreground program, it goes to that program instead;
   Ctrl+Shift+O always sends a literal Ctrl+O to the terminal.
-- Ctrl+Insert copies selected terminal text to the clipboard, including while
-  a foreground program is running. With no selection, Nightty leaves the key
-  available to the program.
+- Ctrl+Insert copies selected terminal text to the clipboard. When an app such
+  as fullscreen Codex handles its own selection, Nightty forwards Ctrl+Insert
+  to the app. Hold Shift while dragging to select text in Nightty instead.
 - Ctrl+Enter or Shift+Enter sends a newline (the same byte as Ctrl+J) to the
   terminal, including Codex's composer. In Codex, Ctrl+V requests an image
   from the local clipboard.

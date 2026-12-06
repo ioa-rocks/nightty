@@ -145,9 +145,12 @@ class ShellTabs:
             _terminal.feed_child(b"\n")
             return True
         if (key in {"insert", "kp_insert"}
-                and event.state & Gtk.accelerator_get_default_mod_mask() == Gdk.ModifierType.CONTROL_MASK
-                and _terminal.get_has_selection()):
-            _terminal.copy_clipboard_format(Vte.Format.TEXT)
+                and event.state & Gtk.accelerator_get_default_mod_mask() == Gdk.ModifierType.CONTROL_MASK):
+            if _terminal.get_has_selection():
+                _terminal.copy_clipboard_format(Vte.Format.TEXT)
+            else:
+                # VTE consumes Ctrl+Insert even when the foreground app owns the selection.
+                _terminal.feed_child(b"\x1b[2;5~")
             return True
         if ((control and shift and key == "v")
                 or (shift and not control and key in {"insert", "kp_insert"})) and not alt:
