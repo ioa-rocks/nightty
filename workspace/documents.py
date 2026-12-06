@@ -57,24 +57,28 @@ def text_boundary(stream, offset):
 def read_page(path, number=0):
     with open_regular(path) as stream:
         size = os.fstat(stream.fileno()).st_size
-        sample = stream.read(8192)
-        binary = b"\0" in sample
-        # Some virtual files report a size of zero despite having contents.
-        if size == 0:
-            stream.seek(0)
-            data = stream.read(VIEW_PAGE_BYTES)
-            start, size, number, last = 0, len(data), 0, 0
-        else:
-            last = (size - 1) // VIEW_PAGE_BYTES
-            number = max(0, min(number, last))
-            start, end = number * VIEW_PAGE_BYTES, min((number + 1) * VIEW_PAGE_BYTES, size)
-            if not binary:
-                if start:
-                    start = text_boundary(stream, start)
-                if end < size:
-                    end = text_boundary(stream, end)
-            stream.seek(start)
-            data = stream.read(max(0, end - start))
+        return read_stream_page(stream, size, number)
+
+
+def read_stream_page(stream, size, number=0):
+    sample = stream.read(8192)
+    binary = b"\0" in sample
+    # Some virtual files report a size of zero despite having contents.
+    if size == 0:
+        stream.seek(0)
+        data = stream.read(VIEW_PAGE_BYTES)
+        start, size, number, last = 0, len(data), 0, 0
+    else:
+        last = (size - 1) // VIEW_PAGE_BYTES
+        number = max(0, min(number, last))
+        start, end = number * VIEW_PAGE_BYTES, min((number + 1) * VIEW_PAGE_BYTES, size)
+        if not binary:
+            if start:
+                start = text_boundary(stream, start)
+            if end < size:
+                end = text_boundary(stream, end)
+        stream.seek(start)
+        data = stream.read(max(0, end - start))
     if binary:
         rows = []
         for position in range(0, len(data), 16):

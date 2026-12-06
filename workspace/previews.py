@@ -10,7 +10,7 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, Gio, GLib
 
-from .documents import open_regular, read_editable, read_page
+from .documents import open_regular, read_editable, read_page, read_stream_page
 
 
 def format_size(value):
@@ -76,8 +76,43 @@ def read_editor(path):
         return "text", str(exc), "\n".join(details)
 
 
-def read_preview(path, width, height, *, expanded=False):
+def read_archive_page(archive, path, number=0):
+    with archive.open(path) as stream:
+        return read_stream_page(stream, archive.info(path).st_size, number)
+
+
+def archive_preview(archive, path, width, height, expanded):
+    entry = archive.info(path)
+    details = ["Name", path.name, "", "Archive", str(archive.root),
+               "", "Member", archive.relative(path).as_posix()]
+    if entry.st_mtime is not None:
+        details.extend(["", "Modified",
+                        datetime.fromtimestamp(entry.st_mtime).strftime("%Y-%m-%d %H:%M:%S")])
+    if entry.directory:
+        details.extend(["", "Entries", str(sum(1 for _child in archive.child_paths(path)))])
+        return ("directory" if expanded else "text",
+                "Directory\n\nPress Enter to browse it.", "\n".join(details))
+    details.extend(["", "Size", f"{format_size(entry.st_size)} ({entry.st_size:,} bytes)"])
+    kind = Gio.content_type_guess(str(path), None)[0] or "application/octet-stream"
+    if kind.startswith("image/") and entry.st_size <= 16 * 1024 * 1024:
+        with archive.open(path) as stream:
+            data = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(stream.read()))
+        pixbuf = GdkPixbuf.Pixbuf.new_from_stream_at_scale(data, width, height, True, None)
+        return "image", pixbuf, "\n".join(details)
+    if expanded:
+        return "page", read_archive_page(archive, path), "\n".join(details)
+    with archive.open(path) as stream:
+        content = stream.read(300001)
+    result = ("Press F3 to inspect this file." if b"\0" in content else
+              content[:300000].decode("utf-8", errors="replace")
+              + ("\n\n[Preview truncated]" if len(content) > 300000 else ""))
+    return "text", result, "\n".join(details)
+
+
+def read_preview(path, width, height, *, expanded=False, archive=None):
     """Read inspector content, or a single excerpt for Commander's quick view."""
+    if archive is not None:
+        return archive_preview(archive, path, width, height, expanded)
     info, content_type, details = file_details(path)
     try:
         if stat.S_ISDIR(info.st_mode):

@@ -20,6 +20,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 from .agent_panel import AgentPanel
 from .agents import Agents
 from .appearance import load_appearance, stylesheet
+from .archives import archive_format
 from .inspector import Inspector
 from .model import context_for
 from .pane import Pane
@@ -112,6 +113,7 @@ class Window(Gtk.ApplicationWindow):
         right = args.right or state.data.get("right") or left
         self.initial_browser_state = {
             "paths": (Path(left), Path(right)),
+            "archives": (None, None),
             "pane_modes": ("files", "files"),
             "sorts": (("name", False), ("name", False)),
             "active": 0,
@@ -268,7 +270,8 @@ class Window(Gtk.ApplicationWindow):
             return self.palette["directory"]
         if executable:
             return self.palette["executable"]
-        suffix = Path(name).suffix.lower()
+        path = Path(name)
+        suffix = path.suffix.lower()
         if suffix in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".avif", ".svg"}:
             return self.palette["image"]
         if suffix in {".mkv", ".mp4", ".mov", ".avi", ".webm", ".flv"}:
@@ -281,7 +284,7 @@ class Window(Gtk.ApplicationWindow):
             return self.palette["source"]
         if suffix in {".json", ".yaml", ".yml", ".toml", ".csv", ".xml", ".sqlite", ".db"}:
             return self.palette["data"]
-        if suffix in {".zip", ".gz", ".xz", ".bz2", ".7z", ".rar"}:
+        if suffix in {".gz", ".xz", ".bz2", ".7z", ".rar"} or archive_format(path) is not None:
             return self.palette["archive"]
         if suffix in {".txt", ".md", ".rst", ".org", ".srt", ".log", ".html", ".htm"}:
             return self.palette["foreground"]
@@ -434,7 +437,7 @@ class Window(Gtk.ApplicationWindow):
     def directory_changed(self, pane):
         if not hasattr(self, "active") or not hasattr(self, "global_status"):
             return
-        self.state.save(left=str(self.panes[0].path), right=str(self.panes[1].path))
+        self.state.save(left=str(self.panes[0].local_folder), right=str(self.panes[1].local_folder))
         self.refresh_pane_controls(pane)
         self.refresh_folder_footer(pane, request_space=True)
         self.refresh_file_footer(pane)
@@ -442,10 +445,10 @@ class Window(Gtk.ApplicationWindow):
             return
         self.update_command_prompt()
         self.refresh_mode_buttons()
-        self.load_project_context(pane.path)
+        self.load_project_context(pane.local_folder)
 
     def update_command_prompt(self):
-        folder = (self.active.path if self.active is not None else
+        folder = (self.active.local_folder if self.active is not None else
                   self.initial_browser_state["paths"][self.initial_browser_state["active"]])
         display = self.display_path(folder)
         user = os.environ.get("USER") or str(os.geteuid())
@@ -458,6 +461,9 @@ class Window(Gtk.ApplicationWindow):
         folder = str(pane.path)
         pane.folder_path.set_text(self.display_path(pane.path))
         pane.folder_path.set_tooltip_text(folder)
+        if pane.archive is not None:
+            pane.folder_stats.set_text(f"{pane.count.get_text()}  ·  read-only archive")
+            return
         space = self.space_cache.get(folder, "checking space…")
         pane.folder_stats.set_text(f"{pane.count.get_text()}  ·  {space}")
         if not request_space:
@@ -543,6 +549,11 @@ class Window(Gtk.ApplicationWindow):
 
         display(cached)
         if cached is not None:
+            return
+        if pane.archive is not None:
+            entry = pane.archive.info(path)
+            if entry.st_mtime is not None:
+                display((entry.st_size, entry.st_mtime, entry.st_mode, None))
             return
 
         def request():
@@ -636,10 +647,12 @@ class Window(Gtk.ApplicationWindow):
         if pane.view_button.get_icon_name() != view_icon:
             pane.view_button.set_icon_name(view_icon)
         pane.view_button.set_tooltip_text(
-            f"View: {'Gallery' if gallery else 'Files'}; choose Files, Gallery, or Info")
+            "View: Archive files" if pane.archive is not None
+            else f"View: {'Gallery' if gallery else 'Files'}; choose Files, Gallery, or Info")
         pane.view_button.update_property([Gtk.AccessibleProperty.LABEL],
                                          [f"View: {'Gallery' if gallery else 'Files'}"])
-        starred = Path(os.path.abspath(os.fspath(pane.path))) in self.state.favourites
+        starred = (pane.archive is None
+                   and Path(os.path.abspath(os.fspath(pane.path))) in self.state.favourites)
         star_icon = "starred-symbolic" if starred else "non-starred-symbolic"
         if pane.locations_button.get_icon_name() != star_icon:
             pane.locations_button.set_icon_name(star_icon)
@@ -704,10 +717,11 @@ class Window(Gtk.ApplicationWindow):
 
         path_entry.connect("activate", lambda entry: go(Path(entry.get_text()).expanduser()))
 
-        self.menu_choice(menu, content,
-            "★  Remove current folder from favourites" if current in favourites
-            else "☆  Add current folder to favourites",
-            lambda: (menu.popdown(), pane.favourite(), self.focus_active_browser()))
+        if pane.archive is None:
+            self.menu_choice(menu, content,
+                "★  Remove current folder from favourites" if current in favourites
+                else "☆  Add current folder to favourites",
+                lambda: (menu.popdown(), pane.favourite(), self.focus_active_browser()))
 
         def section(title, paths):
             content.append(label(title, "section"))
@@ -751,6 +765,8 @@ class Window(Gtk.ApplicationWindow):
         current = pane.content_stack.get_visible_child_name()
         for mode, title, shortcut in (("files", "Files", "Ctrl+1"),
                                       ("gallery", "Gallery", "Ctrl+I")):
+            if mode == "gallery" and pane.archive is not None:
+                continue
             prefix = "●  " if current == mode else "    "
             self.menu_choice(menu, content, f"{prefix}{title}    {shortcut}",
                 lambda target=mode: (menu.popdown(), self.select_pane_view(pane, target)))
@@ -882,8 +898,7 @@ class Window(Gtk.ApplicationWindow):
         menu.popup()
 
     def add_favourite(self):
-        self.state.toggle_favourite(self.active.path)
-        self.refresh_star_buttons()
+        self.active.favourite()
 
     def toggle_quick_view(self):
         if self.mode != "files":
@@ -906,7 +921,9 @@ class Window(Gtk.ApplicationWindow):
     def update_quick_view(self):
         self.quick_serial += 1
         serial = self.quick_serial
-        selected = self.panes[0].selected_paths()
+        pane = self.panes[0]
+        archive = pane.archive
+        selected = pane.selected_paths() if pane.entries_ready() else []
         path = selected[0] if selected else None
         if path is None:
             self.quick_title.set_text("Select a file in the left pane")
@@ -930,7 +947,7 @@ class Window(Gtk.ApplicationWindow):
             self.quick_preview_stack.set_visible_child_name(kind)
             self.quick_details.set_text(details)
 
-        self.async_call(lambda: read_preview(path, 650, 650), shown,
+        self.async_call(lambda: read_preview(path, 650, 650, archive=archive), shown,
             lambda exc: self.quick_document.get_buffer().set_text(f"Cannot preview {path.name}: {exc}") if serial == self.quick_serial else None)
 
     def project_previous_mode(self):
@@ -954,14 +971,17 @@ class Window(Gtk.ApplicationWindow):
         if (previous_mode == "console" and mode in {"files", "gallery", "project"}
                 and terminal is not None and not self.shells.restoring):
             self.sync_active_pane_to_shell(terminal)
-        if mode == "gallery":
-            self.ensure_gallery()
-        elif mode == "files":
+        if mode in {"files", "gallery"}:
             self.ensure_browser()
         if (mode in {"files", "gallery"} and self.shells.current is not None
                 and self.shells.browser_state_tab is not self.shells.current):
             self.shells.restore_browser_state(self.shells.current.workspace_browser)
             self.shells.browser_state_tab = self.shells.current
+        gallery_unavailable = mode == "gallery" and self.active.archive is not None
+        if gallery_unavailable:
+            mode = "files"
+        elif mode == "gallery":
+            self.ensure_gallery()
         previous_pane_mode = (self.active.content_stack.get_visible_child_name()
                               if self.active is not None else "files")
         if (mode == "project" and previous_mode != "project"
@@ -988,8 +1008,11 @@ class Window(Gtk.ApplicationWindow):
         self.info_box.show() if mode == "project" else self.info_box.hide()
         if mode == "project":
             browser = terminal.workspace_browser if terminal is not None else self.initial_browser_state
-            self.load_project_context(self.active.path if self.shells.browser_state_tab is terminal
-                                      else browser["paths"][browser["active"]])
+            index = browser["active"]
+            archive = browser["archives"][index]
+            folder = (self.active.local_folder if self.active is not None and self.shells.browser_state_tab is terminal
+                      else archive.root.parent if archive is not None else browser["paths"][index])
+            self.load_project_context(folder)
         if mode == "console":
             self.terminal_box.show()
             if not self.shells.terminals:
@@ -1041,6 +1064,8 @@ class Window(Gtk.ApplicationWindow):
         self.refresh_mode_buttons()
         for pane in self.panes:
             self.refresh_pane_controls(pane)
+        if gallery_unavailable:
+            self.failure("Archive browsing is available in Commander’s file list.")
         if previous_mode != mode and mode in {"files", "gallery"}:
             GLib.idle_add(self.focus_browser_after_switch, mode)
 
@@ -1096,9 +1121,17 @@ class Window(Gtk.ApplicationWindow):
         return self.active.gallery.key(self.active.gallery.flow, argparse.Namespace(keyval=keyval, state=state))
 
     def preview(self, path=None, *, editing=False):
+        archive = None
+        if self.mode in {"files", "gallery"}:
+            if not self.active.entries_ready():
+                return
+            archive = self.active.archive
         if path is None:
             path = self.active.current_path() if self.mode == "files" else self.selection
         if path is None:
+            return
+        if editing and archive is not None:
+            self.failure("This archive is read-only. Use F5 to copy the file out before editing.")
             return
         inspector = self.inspector
         if inspector is None:
@@ -1106,7 +1139,7 @@ class Window(Gtk.ApplicationWindow):
             self.shells.current.workspace_inspector = inspector
             self.inspector_stack.add_child(inspector.widget)
             self.set_mode("inspect")
-        inspector.open(Path(path), editing=editing)
+        inspector.open(Path(path), editing=editing, archive=archive)
 
     def close_inspector(self):
         self.set_mode(self.inspector.return_mode)
@@ -1130,6 +1163,9 @@ class Window(Gtk.ApplicationWindow):
 
     def show_find_dialog(self, pane=None):
         pane = pane or self.active
+        if pane.archive is not None:
+            self.failure("Use Alt+S to find a name in the current archive folder.")
+            return
         dialog = Gtk.Window(transient_for=self, modal=True)
         dialog.set_title("Find files")
         dialog.set_decorated(False)
@@ -1362,6 +1398,7 @@ class Window(Gtk.ApplicationWindow):
         target = Path(os.path.normpath(target.absolute()))
         pane = self.active
         previous_directory = pane.path
+        archive = pane.archive
 
         def checked(is_directory):
             if pane is not self.active or pane.path != previous_directory:
@@ -1370,6 +1407,9 @@ class Window(Gtk.ApplicationWindow):
                 self.status.set_text(f"cd: not a directory: {target}")
                 return
             pane.navigate(target)
+            if pane.archive is not None:
+                self.focus_active_browser()
+                return
             terminal = self.shell_for_commands()
             if self.shells.has_foreground_program(terminal):
                 terminal.workspace_cwd = None
@@ -1388,7 +1428,9 @@ class Window(Gtk.ApplicationWindow):
             if self.mode != "gallery" or target == previous_directory:
                 self.focus_active_browser()
 
-        if str(target) in pane.directory_paths or target == pane.path or target == pane.path.parent:
+        if archive is not None and target.is_relative_to(archive.root):
+            checked(archive.is_dir(target))
+        elif str(target) in pane.directory_paths or target == pane.path or target == pane.path.parent:
             checked(True)
         else:
             self.status.set_text(f"Checking {target}…")
@@ -1408,7 +1450,7 @@ class Window(Gtk.ApplicationWindow):
         self.command_entry.set_text("")
         if self.change_directory_from_command(command):
             return
-        directory = self.active.path
+        directory = self.active.local_folder
         terminal = self.shell_for_commands()
         if self.shells.has_foreground_program(terminal):
             self.command_entry.set_text(command)
@@ -1454,6 +1496,9 @@ class Window(Gtk.ApplicationWindow):
             paths = list(browser["paths"])
             paths[browser["active"]] = folder
             browser["paths"] = tuple(paths)
+            archives = list(browser["archives"])
+            archives[browser["active"]] = None
+            browser["archives"] = tuple(archives)
 
     def sync_shell_to_active_pane(self):
         terminal = self.shells.current
@@ -1461,7 +1506,7 @@ class Window(Gtk.ApplicationWindow):
                 or self.shells.has_foreground_program(terminal)):
             return
         self.shells.update_cwd(terminal)
-        folder = self.active.path
+        folder = self.active.local_folder
         if terminal.workspace_cwd == folder:
             terminal.workspace_browser_cwd = folder
             return

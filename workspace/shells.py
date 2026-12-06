@@ -75,6 +75,7 @@ class ShellTabs:
             return dict(self.window.initial_browser_state)
         return {
             "paths": tuple(pane.path for pane in self.window.panes),
+            "archives": tuple(pane.archive for pane in self.window.panes),
             "pane_modes": tuple(pane.content_stack.get_visible_child_name() for pane in self.window.panes),
             "sorts": tuple((pane.sort_key, pane.sort_reverse) for pane in self.window.panes),
             "active": self.window.active.index,
@@ -83,11 +84,14 @@ class ShellTabs:
     def restore_browser_state(self, browser):
         if not self.window.panes:
             return
-        for pane, path, mode, sorting in zip(self.window.panes, browser["paths"], browser["pane_modes"],
-                                            browser.get("sorts", (("name", False),) * 2)):
+        for pane, path, archive, mode, sorting in zip(
+                self.window.panes, browser["paths"], browser["archives"],
+                browser["pane_modes"], browser.get("sorts", (("name", False),) * 2)):
+            pane.archive_request += 1
             pane.sort_key, pane.sort_reverse = sorting
-            if pane.path != path or (pane.sort_key == "created" and not pane.created_loaded):
-                pane.navigate(path)
+            if (pane.path != path or pane.archive is not archive
+                    or (pane.sort_key == "created" and not pane.created_loaded)):
+                pane.navigate(path, archive=archive)
             elif pane.listed_rows and not pane.results_active:
                 pane.show_directory_rows(pane.listed_rows)
             if mode == "gallery":
@@ -289,13 +293,17 @@ class ShellTabs:
                                       else dict(self.current.workspace_browser))
         if self.window.mode == "console" and self.current is not None:
             self.update_cwd(self.current)
+            browser = terminal.workspace_browser
+            active = browser["active"]
+            archive = browser["archives"][active]
             folder = (self.current.workspace_cwd
-                      or terminal.workspace_browser["paths"][terminal.workspace_browser["active"]])
-            paths = list(terminal.workspace_browser["paths"])
-            paths[terminal.workspace_browser["active"]] = folder
-            terminal.workspace_browser["paths"] = tuple(paths)
+                      or (archive.root.parent if archive else browser["paths"][active]))
+            if archive is None:
+                paths = list(browser["paths"])
+                paths[active] = folder
+                browser["paths"] = tuple(paths)
         else:
-            folder = (self.window.active.path if self.window.active is not None
+            folder = (self.window.active.local_folder if self.window.active is not None
                       else self.window.initial_browser_state["paths"][0])
         terminal.workspace_cwd = folder
         # Shell directory already accounted for by the panes or a command launched from them.

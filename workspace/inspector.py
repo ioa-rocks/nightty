@@ -7,7 +7,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 from .documents import read_page
 from .highlighting import HIGHLIGHT_MAX_BYTES, syntax_colors
-from .previews import file_details, read_editor, read_preview
+from .previews import file_details, read_archive_page, read_editor, read_preview
 from .widgets import Box, button, confirm, label, scrolled, textview
 
 
@@ -22,6 +22,7 @@ class Inspector:
         self.window = window
         self.return_mode = return_mode
         self.path = self.page = self.edit_file = None
+        self.archive = None
         self.editing = self.saving = self.loading_page = self.directory = False
         self.after_save = None
         self.serial = self.color_serial = self.color_timer = 0
@@ -118,6 +119,7 @@ class Inspector:
         self.serial += 1
         self.cancel_colors()
         self.path = self.page = self.edit_file = None
+        self.archive = None
         self.editing = self.directory = self.loading_page = False
         self.document.set_editable(False)
         self.document.set_cursor_visible(False)
@@ -126,10 +128,11 @@ class Inspector:
         self.image.set_paintable(None)
         self.details.set_text("")
 
-    def open(self, path, editing=False):
-        if not self.can_leave(lambda: self.open(path, editing)):
+    def open(self, path, editing=False, *, archive=None):
+        if not self.can_leave(lambda: self.open(path, editing, archive=archive)):
             return
         self.clear()
+        self.archive = archive
         self.path, self.editing = path, editing
         self.name.set_text(path.name)
         self.details.set_text("Reading file details…")
@@ -139,7 +142,7 @@ class Inspector:
 
         def read():
             kind, result, details = (read_editor(path) if editing
-                                     else read_preview(path, 1200, 860, expanded=True))
+                                     else read_preview(path, 1200, 860, expanded=True, archive=archive))
             colors = []
             if kind == "page":
                 colors = page_colors(path, result)
@@ -226,7 +229,7 @@ class Inspector:
 
     def update_buttons(self):
         self.toggle_button.set_label("View  F3" if self.editing else "Edit  F4")
-        self.toggle_button.set_sensitive(not self.saving)
+        self.toggle_button.set_sensitive(not self.saving and self.archive is None)
         self.save_button.set_visible(self.editing)
         self.save_button.set_sensitive(self.dirty and not self.saving)
         multi = self.page is not None and self.page.last > 0
@@ -237,7 +240,7 @@ class Inspector:
             self.next.set_sensitive(self.page.number < self.page.last and not self.loading_page)
 
     def toggle(self):
-        if self.path is not None:
+        if self.path is not None and self.archive is None:
             self.open(self.path, editing=not self.editing)
 
     def document_changed(self, _buffer):
@@ -316,12 +319,13 @@ class Inspector:
                 or not 0 <= number <= page.last):
             return False
         path = self.path
+        archive = self.archive
         self.loading_page = True
         self.status.set_text("Reading…")
         self.update_buttons()
 
         def read():
-            result = read_page(path, number)
+            result = read_page(path, number) if archive is None else read_archive_page(archive, path, number)
             return result, page_colors(path, result)
 
         def shown(value):
@@ -376,9 +380,9 @@ class Inspector:
             self.document.grab_focus()
             return True
         if self.directory and key in {"Return", "KP_Enter"} and self.window.active is not None:
-            path = self.path
+            path, archive = self.path, self.archive
             self.window.close_inspector()
-            self.window.active.navigate(path)
+            self.window.active.navigate(path, archive=archive)
             return True
         if self.page is None or shift or alt:
             return False

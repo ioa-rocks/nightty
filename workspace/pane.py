@@ -3,16 +3,20 @@
 
 import argparse
 import math
+import os
 from pathlib import Path
 import queue
 import threading
 
 from gi.repository import Gdk, GLib, Gtk, Pango
 
+from .archives import Archive, archive_format
 from .gallery import Gallery
 from .model import directory_entries, sort_directory_rows
 from .widgets import (Box, button, connect_click, connect_focus, connect_key, drawing_overlay, label,
                       on_resize, scrolled)
+
+_CURRENT_ARCHIVE = object()
 
 
 class _FileListModel:
@@ -51,6 +55,8 @@ class Pane(Box):
     def __init__(self, window, folder, index):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.window, self.path, self.index = window, Path(folder), index
+        self.archive = None
+        self.archive_request = 0
         self.previous_path = None
         self.hidden, self.generation = False, 0
         self.gallery = Gallery(self)
@@ -233,7 +239,16 @@ class Pane(Box):
         self.count = label("Loading…", "muted")
         self.count.set_selectable(False)
 
-    def navigate(self, path, selected_name=None, *, keep_position=False):
+    @property
+    def local_folder(self):
+        return self.archive.root.parent if self.archive is not None else self.path
+
+    def entries_ready(self):
+        return (self.results_active or self.displayed_directory == self.path
+                and (self.content_stack.get_visible_child_name() != "gallery"
+                     or self.gallery.displayed_path == self.path))
+
+    def navigate(self, path, selected_name=None, *, keep_position=False, archive=_CURRENT_ARCHIVE):
         if self.results_active:
             self.leave_results()
         if self.search_visible and not keep_position:
@@ -242,6 +257,16 @@ class Pane(Box):
         if not path.is_absolute():
             path = self.path / path
         path = path.absolute()
+        if archive is _CURRENT_ARCHIVE:
+            archive = self.archive
+            if archive is not None:
+                path = Path(os.path.normpath(path))
+                if not path.is_relative_to(archive.root):
+                    archive = None
+                elif not archive.is_dir(path):
+                    self.status.set_text(f"Not an archive directory: {path}")
+                    return
+        reload_archive = archive is not None and keep_position and path == self.path
         self.info_cache.clear()
         if path != self.path:
             self.marked_paths.clear()
@@ -270,13 +295,14 @@ class Pane(Box):
         self.pending_restore_path = str(restore_path) if restore_path is not None else None
         if path != self.path:
             self.previous_path = self.path
-        self.path = path
+        self.path, self.archive = path, archive
         self.location.set_text(self.window.display_path(path))
         self.location.set_tooltip_text(str(path))
         self.count.set_text("Loading…")
         announced = hasattr(self.window, "active") and hasattr(self.window, "status")
         if announced and not keep_position:
-            self.window.state.remember_folder(path)
+            if archive is None:
+                self.window.state.remember_folder(path)
             self.window.directory_changed(self)
 
             def show_placeholder():
@@ -304,7 +330,7 @@ class Pane(Box):
                 self.show_directory_rows(self.scan_rows, loading=True)
             return True
 
-        if not keep_position:
+        if not keep_position and archive is None:
             self.scan_flush_source = GLib.timeout_add(80, flush)
 
         def displayed():
@@ -316,9 +342,10 @@ class Pane(Box):
                 elif not self.entries:
                     self.window.update_quick_view()
 
-        def loaded(rows):
+        def loaded(result):
             if generation != self.generation:
                 return
+            rows, self.archive = result
             self.created_loaded = requested_created
             if self.placeholder_source:
                 GLib.source_remove(self.placeholder_source)
@@ -327,9 +354,11 @@ class Pane(Box):
                 GLib.source_remove(self.scan_flush_source)
                 self.scan_flush_source = 0
             if not announced:
-                self.window.state.remember_folder(path)
+                if archive is None:
+                    self.window.state.remember_folder(path)
                 self.window.directory_changed(self)
-            self.show_directory_rows(rows, keep_position=keep_position, displayed=displayed)
+            self.show_directory_rows(rows, keep_position=keep_position and not reload_archive,
+                                     displayed=displayed)
 
         def failed(exc):
             if generation != self.generation:
@@ -345,11 +374,20 @@ class Pane(Box):
             self.count.set_text(f"Cannot open {path}: {exc}")
             self.window.refresh_folder_footer(self)
 
-        self.window.async_call(lambda: directory_entries(path, self.hidden,
-            on_batch=None if keep_position else batches.put,
-            cancelled=lambda: generation != self.generation,
-            include_created=requested_created), loaded, failed,
-            executor=self.window.listing_pool)
+        hidden = self.hidden
+
+        def cancelled():
+            return generation != self.generation
+
+        def scan():
+            if archive is not None:
+                listing = Archive.load(archive.root, archive.kind, cancelled) if reload_archive else archive
+                return ([] if cancelled() else listing.rows(path, hidden)), listing
+            rows = directory_entries(path, hidden, on_batch=None if keep_position else batches.put,
+                                     cancelled=cancelled, include_created=requested_created)
+            return rows, None
+
+        self.window.async_call(scan, loaded, failed, executor=self.window.listing_pool)
 
     def show_directory_rows(self, rows, loading=False, *, keep_position=False, displayed=None):
         path = self.path
@@ -553,6 +591,9 @@ class Pane(Box):
             GLib.idle_add(build)
 
     def favourite(self):
+        if self.archive is not None:
+            self.window.failure("Favourites are available for filesystem folders.")
+            return
         self.window.state.toggle_favourite(self.path)
         self.window.refresh_star_buttons()
 
@@ -1338,10 +1379,36 @@ class Pane(Box):
             self.window.update_quick_view()
 
     def open(self, _view, treepath):
-        if not self.store[treepath][3]:
+        if not self.entries_ready() or not self.store[treepath][3]:
             return
         path = Path(self.store[treepath][3])
+        self.archive_request += 1
         if str(path) in self.directory_paths:
             self.navigate(path)
-        else:
+            return
+        if self.archive is not None:
+            self.window.preview(path)
+            return
+        kind = archive_format(path)
+        if kind is None:
             self.window.open_external(path)
+            return
+        request, generation = self.archive_request, self.generation
+        self.status.set_text(f"Opening {path.name}…")
+
+        def cancelled():
+            return request != self.archive_request or generation != self.generation
+
+        def load():
+            root = path.parent.resolve() / path.name if ".." in path.parts else path
+            return Archive.load(root, kind, cancelled)
+
+        def opened(archive):
+            if not cancelled() and self.content_stack.get_visible_child_name() == "files":
+                self.navigate(archive.root, archive=archive)
+
+        def failed(exc):
+            if not cancelled():
+                self.status.set_text(f"Cannot open {path.name}: {exc}")
+
+        self.window.async_call(load, opened, failed, executor=self.window.listing_pool)

@@ -234,7 +234,7 @@ class Transfer:
     def _overwrite(self, source, target):
         if not target.exists() and not target.is_symlink():
             return False
-        source_stat, target_stat = source.lstat(), target.lstat()
+        source_stat, target_stat = self._source_info(source), target.lstat()
         if stat.S_ISDIR(source_stat.st_mode) or stat.S_ISDIR(target_stat.st_mode):
             raise ValueError(f"Cannot replace a directory with a file, or a file with a directory: {target}")
         if not (stat.S_ISREG(target_stat.st_mode) or stat.S_ISLNK(target_stat.st_mode)):
@@ -287,16 +287,14 @@ class Transfer:
             planned_targets = set()
             for source in self.sources:
                 source = Path(source)
-                source.lstat()
+                info = self._source_info(source)
                 target = self.destination / (self.target_name or source.name)
                 if target in planned_targets:
                     raise ValueError(f"Multiple sources have the same destination name: {target.name}")
                 planned_targets.add(target)
                 if not self.interactive and (target.exists() or target.is_symlink()):
                     raise FileExistsError(f"Already exists: {target.name}")
-                if (source.is_dir() and not source.is_symlink() and
-                        (self.destination.is_relative_to(source.resolve()) or source == target)):
-                    raise ValueError("cannot transfer a directory inside itself")
+                self._check_destination(source, target, info)
             for source in self.sources:
                 source = Path(source)
                 target = self.destination / (self.target_name or source.name)
@@ -312,6 +310,13 @@ class Transfer:
         except Exception as exc:
             self.status, self.error = "failed", str(exc)
         return self
+
+    def _source_info(self, source):
+        return source.lstat()
+
+    def _check_destination(self, source, target, info):
+        if stat.S_ISDIR(info.st_mode) and (self.destination.is_relative_to(source.resolve()) or source == target):
+            raise ValueError("cannot transfer a directory inside itself")
 
     def _move(self, source, target):
         if source == target:
@@ -372,7 +377,7 @@ class Transfer:
     def _copy(self, source, target, replace=None):
         if self.cancel.is_set():
             raise Cancelled()
-        info = source.lstat()
+        info = self._source_info(source)
         if stat.S_ISDIR(info.st_mode):
             exists = target.exists() or target.is_symlink()
             if exists and (target.is_symlink() or not target.is_dir()):
@@ -380,12 +385,11 @@ class Transfer:
             if not exists:
                 target.mkdir()  # refuses a concurrent destination
             complete = True
-            with os.scandir(source) as entries:
-                for entry in entries:
-                    if not self._copy(Path(entry.path), target / entry.name):
-                        complete = False
+            for child in self._source_children(source):
+                if not self._copy(child, target / child.name):
+                    complete = False
             if not exists:
-                shutil.copystat(source, target, follow_symlinks=False)
+                self._copy_metadata(source, target)
             return complete
         if replace is None:
             replace = self._overwrite(source, target)
@@ -407,12 +411,8 @@ class Transfer:
         elif stat.S_ISREG(info.st_mode):
             handle, temporary = tempfile.mkstemp(prefix=".surface-copy-", dir=target.parent)
             try:
-                # Recheck the opened source, avoiding a symlink replacement race.
-                descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                with os.fdopen(descriptor, "rb") as origin, os.fdopen(handle, "wb") as output:
+                with self._open_source(source) as origin, os.fdopen(handle, "wb") as output:
                     handle = None
-                    if not stat.S_ISREG(os.fstat(origin.fileno()).st_mode):
-                        raise ValueError("source changed to a special file")
                     while True:
                         if self.cancel.is_set():
                             raise Cancelled()
@@ -423,7 +423,7 @@ class Transfer:
                         self.bytes += len(chunk)
                     output.flush()
                     os.fsync(output.fileno())
-                shutil.copystat(source, temporary, follow_symlinks=False)
+                self._copy_metadata(source, temporary)
                 # Keep publication atomic, including an approved replacement.
                 if replace:
                     os.replace(temporary, target)
@@ -437,6 +437,22 @@ class Transfer:
         else:
             raise ValueError(f"Special file is not copied: {source.name}")
         return True
+
+    def _source_children(self, source):
+        with os.scandir(source) as entries:
+            for entry in entries:
+                yield Path(entry.path)
+
+    def _open_source(self, source):
+        # Recheck the opened source, avoiding a symlink replacement race.
+        stream = os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            stream.close()
+            raise ValueError("source changed to a special file")
+        return stream
+
+    def _copy_metadata(self, source, target):
+        shutil.copystat(source, target, follow_symlinks=False)
 
 
 @dataclass

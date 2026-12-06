@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from gi.repository import Gdk, GLib, Gtk, Pango
 
+from .archive_transfers import ArchiveCopy
 from .model import Deletion, Transfer
 from .previews import format_size
 from .widgets import Box, button, connect_key, dialog_button, label, scrolled
@@ -46,6 +47,9 @@ class FileOperations:
 
     def create_directory(self):
         pane = self.window.active
+        if pane.archive is not None:
+            self.window.failure("This archive is read-only.")
+            return
         folder = pane.path
         dialog = Gtk.Window(transient_for=self.window, modal=True)
         dialog.set_title("Create directory")
@@ -140,6 +144,11 @@ class FileOperations:
 
     def delete(self):
         pane = self.window.active
+        if pane.archive is not None:
+            self.window.failure("This archive is read-only.")
+            return
+        if not pane.entries_ready():
+            return
         sources = pane.gallery.operation_paths() if self.window.mode == "gallery" else pane.operation_paths()
         sources = [Path(source) for source in sources]
         if not sources:
@@ -289,6 +298,12 @@ class FileOperations:
 
     def transfer_dialog(self, operation, same_folder=False):
         pane = self.window.active
+        archive = pane.archive
+        if archive is not None and (operation != "copy" or same_folder):
+            self.window.failure("This archive is read-only. Use F5 to copy to a filesystem folder.")
+            return
+        if not pane.entries_ready():
+            return
         gallery = self.window.mode == "gallery"
         sources = pane.gallery.operation_paths() if gallery else (
             [pane.current_path()] if same_folder else pane.operation_paths())
@@ -296,7 +311,10 @@ class FileOperations:
         if not sources:
             self.window.status.set_text(f"Select a file or mark files to {operation} (Insert or Ctrl+T).")
             return
-        suggested = sources[0] if same_folder else self.window.panes[1 - pane.index].path
+        other = self.window.panes[1 - pane.index]
+        suggested = sources[0] if same_folder else other.path if other.archive is None else ""
+        virtual_roots = [item.archive.root for item in self.window.panes if item.archive is not None]
+        relative_to = archive.root.parent if archive is not None else sources[0].parent
         dialog = Gtk.Window(transient_for=self.window, modal=True)
         dialog.set_title("Copy" if operation == "copy" else "Move / Rename")
         dialog.set_decorated(False)
@@ -323,6 +341,8 @@ class FileOperations:
         destination_entry = Gtk.Entry()
         destination_entry.add_css_class("mc-transfer-entry")
         destination_entry.set_text(str(suggested))
+        if not suggested:
+            destination_entry.set_placeholder_text("Enter a filesystem destination")
         destination_entry.set_hexpand(True)
         fields.append(destination_entry)
         hint = label("Existing files will ask before replacement.", "mc-dialog-detail")
@@ -362,7 +382,9 @@ class FileOperations:
             def resolve_destination():
                 target = Path(raw).expanduser()
                 if not target.is_absolute():
-                    target = sources[0].parent / target
+                    target = relative_to / target
+                if any(Path(os.path.abspath(target)).is_relative_to(root) for root in virtual_roots):
+                    raise ValueError("Choose a destination outside the archive.")
                 if target.is_dir():
                     destination, target_name = target, None
                 elif len(sources) == 1 and not raw.endswith("/"):
@@ -390,7 +412,8 @@ class FileOperations:
                 destination, target_name = resolved
                 dialog.destroy()
                 job = self.start_transfer(sources, destination, target_name, operation,
-                                          background=in_background, source_pane=None if gallery else pane)
+                                          background=in_background, source_pane=None if gallery else pane,
+                                          archive=archive)
                 if not in_background:
                     self.show_transfer_progress(job)
 
@@ -403,9 +426,10 @@ class FileOperations:
         connect_key(dialog, lambda _widget, event: (dialog.destroy(), True)[1]
                     if event.keyval == Gdk.KEY_Escape else False, capture=True)
         dialog.present()
-        if same_folder:
+        if same_folder or not suggested:
             destination_entry.grab_focus()
-            destination_entry.select_region(len(str(sources[0].parent)) + 1, -1)
+            if same_folder:
+                destination_entry.select_region(len(str(sources[0].parent)) + 1, -1)
         else:
             yes.grab_focus()
         return dialog
@@ -558,9 +582,13 @@ class FileOperations:
         return self.start_transfer(sources, destination)
 
     def start_transfer(self, sources, destination, target_name=None, operation="copy", background=True,
-                       source_pane=None):
-        job = Transfer(sources, destination, target_name=target_name, operation=operation,
-                       interactive=True)
+                       source_pane=None, archive=None):
+        if archive is None:
+            job = Transfer(sources, destination, target_name=target_name, operation=operation,
+                           interactive=True)
+        else:
+            job = ArchiveCopy(sources, destination, archive=archive, target_name=target_name,
+                              interactive=True)
         job.background = background
         job.requested_destination = destination
         if operation == "copy" and source_pane is not None:

@@ -197,6 +197,15 @@ Second Brain work.
 
 ## File operations
 
+In Commander's Files view, press Enter or double-click a ZIP or tar archive to
+browse it in the pane. Supported tar compression formats are gzip, bzip2 and xz.
+Open subfolders as usual. At the archive root, `..` or Alt+Up returns to the
+containing folder and selects the archive. Enter or F3 previews a member.
+Use F5 to copy selected files or folders out, with the usual overwrite choices
+and background progress. Archives are read-only. Browsing reads the member
+index and opens file contents on demand. Archive links and special files are
+skipped. Shell commands run in the folder containing the archive.
+
 F3 opens the built-in viewer with properties in a narrow right sidebar. Images
 and PDFs keep their visual previews. Large text and binary files are read in
 sections of approximately 128 KiB. Scroll or press Page Up or Page Down at a
@@ -316,7 +325,7 @@ search again; Escape or Close returns to the original folder. This search finds
 - Alt+F7 / Ctrl+Shift+F or the pane magnifier: search the current tree live or
   search indexed filenames everywhere through plocate
 - Tab / Shift+Tab: switch browser panes and keep keyboard focus in the selected
-  pane; Enter: enter a directory or open a file with GNOME's
+  pane; Enter: enter a directory or archive, or open a file with GNOME's
   default application; F3: embedded preview; Home / End: first / last item
 - Insert / Ctrl+T: mark or unmark the cursor file and move down;
   Shift+Up / Shift+Down: mark or unmark and move that way; right-click: toggle
@@ -353,6 +362,8 @@ search again; Escape or Close returns to the original folder. This search finds
   loopback HTTP client it talks to.
 - `model.py` — file-system work without GTK: directory listing, metadata and
   project context, transfer and deletion jobs, persisted state.
+- `archives.py` — read-only archive index and format registry.
+  `archive_transfers.py` streams archive members through the existing copy job.
 - `search.py` — live and plocate filename search.
 - `previews.py` — size formatting, PDF rendering and inspector content.
 - `inspector.py` — shared viewer and editor, with file I/O in `documents.py`
