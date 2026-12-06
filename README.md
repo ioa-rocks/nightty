@@ -83,8 +83,8 @@ optional agent backend. The existing browser AgentConsole remains independent.
   terminal URLs and simple file paths with the desktop's default application.
 - Native access to existing Second Brain agent profiles and sessions. Only an
   explicit Send starts inference. No folder text is silently sent to an agent.
-- One application instance, with repeat invocation toggling visibility for a
-  desktop shortcut. On Wayland the compositor controls placement; this initial
+- One application instance, with a desktop shortcut to show, raise, or hide it.
+  On Wayland the compositor controls placement; this initial
   window does not claim a shell-level anchored drop-down animation.
 
 This is an operator desktop application. Its terminals and file operations have
@@ -148,13 +148,19 @@ folder positions stay with their tabs while the app is running. An optional
 global shortcut can run the installed launcher to show/hide the existing window.
 The existing state location is retained so settings survive the rename.
 
-Install after validation with `python3 install.py --shortcut '<Super>F12'`. It adds a
-`nightty` command, application entry and an optional global GNOME shortcut,
-preserving other custom shortcuts and refusing an existing launcher from another
-application. The launcher uses `assets/nightty-icon-constellation.png`; the
-previous icon remains at `assets/nightty-icon.png`. Running `nightty .`
-opens the caller's directory. Super+F12 shows or hides the compositor-managed
-window from anywhere on the desktop.
+Install with `python3 install.py --shortcut '<Super>F12'` to add the
+`nightty` command, application entry, and global GNOME shortcut. The installer
+preserves other custom shortcuts and checks that any existing `nightty`
+launcher belongs to Nightty. The launcher uses
+`assets/nightty-icon-constellation.png`; the previous icon remains at
+`assets/nightty-icon.png`. Running `nightty .` opens the caller's directory.
+Super+F12 brings Nightty forward when it is behind another app, restores it
+when hidden, and hides it when focused.
+
+On GNOME Shell 45–50 with Wayland, the installer enables the Nightty Shortcut
+extension so GNOME Shell can raise the window. Sign out and back in after
+the first installation to load the extension. It takes over the previous
+Nightty custom shortcut when it loads.
 The application is single-instance: `./run.sh` presents the existing window,
 while the installed `nightty` shortcut toggles it. The running process keeps
 the code loaded when it started. After changing source, quit with Ctrl+Q before
@@ -317,7 +323,8 @@ search again; Escape or Close returns to the original folder. This search finds
   Shift+F5: copy with a same-folder filename; Shift+F6: rename in place;
   F7: create a directory in the active pane; F8: delete selected or marked items
 - ⇄ in the top bar: file operation progress and cancellation
-- Super+F12 shows or hides Nightty when configured as the global GNOME shortcut.
+- Super+F12 shows or raises Nightty, or hides it when focused, when configured as
+  the global GNOME shortcut.
   Ctrl+Q quits Nightty.
 
 ## Code layout

@@ -1,0 +1,7 @@
+{
+  "uuid": "nightty-shortcut@blackbird.pw",
+  "name": "Nightty Shortcut",
+  "description": "Show, raise, or hide the Nightty window from a global shortcut.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "settings-schema": "pw.blackbird.Nightty.Shortcut"
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<schemalist>
+  <schema id="pw.blackbird.Nightty.Shortcut" path="/pw/blackbird/nightty/shortcut/">
+    <key name="toggle-nightty" type="as">
+      <default>['&lt;Super&gt;F12']</default>
+      <summary>Show, raise, or hide Nightty</summary>
+    </key>
+  </schema>
+</schemalist>

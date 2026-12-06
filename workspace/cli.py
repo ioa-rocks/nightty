@@ -25,7 +25,7 @@ def parser():
     result.add_argument("--appearance", type=Path, help="load colors and font sizes from this JSON file")
     result.add_argument("--backend", default="http://127.0.0.1:8098")
     result.add_argument("--maximized", action="store_true", help="open the window maximized")
-    result.add_argument("--toggle", action="store_true", help="show or hide the running window")
+    result.add_argument("--toggle", action="store_true", help="bring Nightty forward or hide it when focused")
     return result
 
 
@@ -80,7 +80,7 @@ class Application(Gtk.Application):
                 self.window.show()
                 self.window.present()
                 return 0
-            if args.toggle and self.window.get_visible():
+            if args.toggle and self.window.get_visible() and self.window.is_active():
                 self.window.hide()
                 return 0
         self.activate()

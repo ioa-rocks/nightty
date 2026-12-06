@@ -3,13 +3,42 @@
 
 import argparse
 import ast
+import json
+import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 
 
 def settings(*args):
     return subprocess.check_output(["gsettings", *args], text=True).strip()
+
+
+def install_shell_shortcut(source, data_home, accelerator):
+    desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+    if os.environ.get("XDG_SESSION_TYPE") != "wayland" or "GNOME" not in desktops:
+        return False
+
+    extension = source / "gnome-shortcut"
+    metadata = json.loads((extension / "metadata.json").read_text())
+    version = subprocess.check_output(["gnome-shell", "--version"], text=True).split()[-1]
+    if version.split(".")[0] not in metadata["shell-version"]:
+        return False
+
+    uuid = metadata["uuid"]
+    destination = data_home / "gnome-shell" / "extensions" / uuid
+    shutil.copytree(extension, destination, dirs_exist_ok=True)
+    schemas = destination / "schemas"
+    subprocess.run(["glib-compile-schemas", "--strict", str(schemas)], check=True)
+    settings("--schemadir", str(schemas), "set", metadata["settings-schema"], "toggle-nightty", repr([accelerator]))
+    for key, include in (("enabled-extensions", True), ("disabled-extensions", False)):
+        uuids = ast.literal_eval(settings("get", "org.gnome.shell", key).removeprefix("@as "))
+        if include and uuid not in uuids:
+            settings("set", "org.gnome.shell", key, repr([*uuids, uuid]))
+        elif not include and uuid in uuids:
+            settings("set", "org.gnome.shell", key, repr([entry for entry in uuids if entry != uuid]))
+    return True
 
 
 def main():
@@ -18,8 +47,9 @@ def main():
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     launcher = Path.home() / ".local/bin/nightty"
-    desktop = Path.home() / ".local/share/applications/pw.blackbird.SurfaceWorkspace.desktop"
-    recovery_desktop = Path.home() / ".local/share/applications/pw.blackbird.NighttyRecovery.desktop"
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    desktop = data_home / "applications/pw.blackbird.SurfaceWorkspace.desktop"
+    recovery_desktop = data_home / "applications/pw.blackbird.NighttyRecovery.desktop"
     desktop_text = desktop.read_text() if desktop.exists() else ""
     owned_desktop = "X-Surface-Workspace=true" in desktop_text
     if desktop.exists() and not owned_desktop:
@@ -52,7 +82,7 @@ def main():
     desktop.write_text("[Desktop Entry]\nType=Application\nName=Nightty\n"
         f"Comment=Files, projects and embedded terminals\nIcon={source / 'assets/nightty-icon-constellation.png'}\n"
         f"Exec={launcher}\nTerminal=false\nCategories=Utility;FileManager;\n"
-        "StartupWMClass=pw.blackbird.SurfaceWorkspace\nX-Surface-Workspace=true\n")
+        "StartupWMClass=pw.blackbird.SurfaceWorkspace\nStartupNotify=true\nX-Surface-Workspace=true\n")
     recovery_desktop.write_text("[Desktop Entry]\nType=Application\nName=Nightty Recovery Terminal\n"
         "Comment=Minimal terminal with software rendering\n"
         f"Icon={source / 'assets/nightty-icon-constellation.png'}\n"
@@ -70,6 +100,10 @@ def main():
         if other != path and ast.literal_eval(settings("get", binding_schema + ":" + other, "binding")) == args.shortcut:
             print(f"{args.shortcut} is already assigned; existing shortcut left unchanged")
             return
+    if install_shell_shortcut(source, data_home, args.shortcut):
+        print(f"Nightty GNOME Shell shortcut installed: {args.shortcut}")
+        print("Sign out and back in to load a newly installed Nightty shortcut extension.")
+        return
     for field, value in (("name", "Nightty"), ("command", str(launcher)), ("binding", args.shortcut)):
         settings("set", binding_schema + ":" + path, field, value)
     if path not in entries:
