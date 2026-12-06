@@ -1318,6 +1318,29 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     buffer = editor.buffer
                     buffer.insert_at_cursor("Unsaved draft\n")
                     assert editor.dirty and buffer.get_can_undo()
+                    shells = window.shells
+                    editor_tab, viewer_tab = [terminal for terminal, _pid in shells.terminals]
+                    editor_page = shells.notebook.get_nth_page(0)
+                    viewer_page = shells.notebook.get_nth_page(1)
+                    event = argparse.Namespace(button=Gdk.BUTTON_SECONDARY, x=10, y=10)
+                    for tab, direction in ((editor_tab, 1), (viewer_tab, 1),
+                                           (viewer_tab, -1), (editor_tab, -1)):
+                        expected = [terminal for terminal, _pid in reversed(shells.terminals)]
+                        anchor = tab.workspace_tab_group
+                        assert shells.tab_menu(tab, anchor, event)
+                        menu = anchor.get_last_child()
+                        left, right = menu.get_child().get_children()
+                        assert left.get_label() == "Move Left" and left.get_sensitive() == (direction < 0)
+                        assert right.get_label() == "Move Right" and right.get_sensitive() == (direction > 0)
+                        (right if direction > 0 else left).emit("clicked")
+                        assert menu.get_parent() is None
+                        assert [terminal for terminal, _pid in shells.terminals] == expected
+                        assert shells.tab_bar.get_children() == [tab.workspace_tab_group for tab in expected]
+                        assert shells.notebook.get_nth_page(editor_tab.workspace_page_index) is editor_page
+                        assert shells.notebook.get_nth_page(viewer_tab.workspace_page_index) is viewer_page
+                        assert shells.notebook.get_current_page() == editor_tab.workspace_page_index
+                        assert shells.current is editor_tab and window.inspector is editor and editor.dirty
+                    checks.append("tab context menus reorder active and background tabs with their views intact")
                     assert window.shells.top_tab_shortcut("Page_Down", Gdk.ModifierType.CONTROL_MASK)
                     assert window.mode == "inspect" and window.inspector is step["viewer"]
                     assert not window.inspector.document.get_editable()

@@ -37,6 +37,7 @@ class ShellTabs:
         self.restoring = False
         self.browser_state_tab = None
         self.tab_bar = Box(spacing=0)
+        self.tab_popover = None
         self.notebook = Gtk.Notebook(scrollable=True)
         self.notebook.set_show_tabs(False)
         self.notebook.connect("switch-page", self.page_changed)
@@ -105,6 +106,56 @@ class ShellTabs:
         current = self.current or tabs[0]
         target = tabs[(tabs.index(current) + direction) % len(tabs)]
         self.select(next(i for i, (terminal, _pid) in enumerate(self.terminals) if terminal is target))
+
+    def renumber_pages(self):
+        for index, (terminal, _pid) in enumerate(self.terminals):
+            terminal.workspace_page_index = index
+
+    def move(self, terminal, direction):
+        if getattr(terminal, "workspace_closed", False):
+            return
+        index = terminal.workspace_page_index
+        position = index + direction
+        if not 0 <= position < len(self.terminals):
+            return
+        page = self.notebook.get_nth_page(index)
+        self.terminals.insert(position, self.terminals.pop(index))
+        self.renumber_pages()
+        preceding_tab = self.terminals[position - 1][0].workspace_tab_group if position else None
+        self.tab_bar.reorder_child_after(terminal.workspace_tab_group, preceding_tab)
+        self.notebook.reorder_child(page, position)
+
+    def tab_menu(self, terminal, anchor, event):
+        if event.button != Gdk.BUTTON_SECONDARY:
+            return False
+        if self.tab_popover is not None:
+            self.tab_popover.popdown()
+        menu = Gtk.Popover(position=Gtk.PositionType.BOTTOM)
+        point = Gdk.Rectangle()
+        point.x, point.y = int(event.x), int(event.y)
+        point.width = point.height = 1
+        menu.set_pointing_to(point)
+        content = Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
+
+        def move(direction):
+            menu.popdown()
+            self.move(terminal, direction)
+
+        def closed(popover):
+            self.tab_popover = None
+            popover.unparent()
+
+        left = 1 if self.tab_bar.get_direction() == Gtk.TextDirection.RTL else -1
+        for title, direction in (("Move Left", left), ("Move Right", -left)):
+            item = button(title, lambda step=direction: move(step))
+            item.set_sensitive(0 <= terminal.workspace_page_index + direction < len(self.terminals))
+            content.append(item)
+        menu.set_child(content)
+        menu.set_parent(anchor)
+        menu.connect("closed", closed)
+        self.tab_popover = menu
+        menu.popup()
+        return True
 
     def top_tab_shortcut(self, key, state):
         if not state & Gdk.ModifierType.CONTROL_MASK or state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.ALT_MASK):
@@ -262,10 +313,10 @@ class ShellTabs:
         index = self.notebook.insert_page(page, title, insert_at)
         page.show()
         title.show()
-        terminal.workspace_page_index = index
         tab_group = Box(spacing=0)
         tab_group.add_css_class("top-tab-group")
         tab_group.set_layout_manager(TabLayout())
+        connect_click(tab_group, lambda anchor, event: self.tab_menu(terminal, anchor, event), capture=True)
         tab_button = button(tab_name, lambda target=terminal: self.select(target.workspace_page_index))
         tab_button.add_css_class("top-tab")
         tab_button.set_tooltip_text(tab_name)
@@ -282,8 +333,7 @@ class ShellTabs:
         terminal.workspace_tab_group = tab_group
         record = [terminal, 0]
         self.terminals.insert(index, record)
-        for number, (remaining, _pid) in enumerate(self.terminals):
-            remaining.workspace_page_index = number
+        self.renumber_pages()
         if self.current is None:
             self.current = terminal
         terminal.connect("notify::window-title",
@@ -362,12 +412,13 @@ class ShellTabs:
         was_active = terminal is self.current
         if terminal is self.window.command_terminal:
             self.window.command_terminal = None
+        if self.tab_popover is not None and self.tab_popover.get_parent() is terminal.workspace_tab_group:
+            self.tab_popover.popdown()
         self.notebook.remove_page(index)
         self.tab_bar.remove(terminal.workspace_tab_group)
         self.terminals.pop(index)
         self.window.remove_inspector(terminal)
-        for number, (remaining, _pid) in enumerate(self.terminals):
-            remaining.workspace_page_index = number
+        self.renumber_pages()
         if was_active:
             self.current = None
         if not self.terminals:
