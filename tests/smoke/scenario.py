@@ -116,7 +116,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     terminal = window.shells.terminals[0][0]
                     shell_title = (terminal.props.window_title or "").strip()
                     assert terminal.workspace_tab_button.get_label() == (shell_title or str(child))
-                    assert terminal.workspace_tab_button.get_child().get_max_width_chars() == 24
+                    assert terminal.workspace_tab_button.get_child().get_max_width_chars() == -1
                     terminal_font = terminal.get_font()
                     assert terminal_font.get_size_is_absolute()
                     assert terminal_font.get_size() == window.appearance["fonts"]["files_px"] * Pango.SCALE

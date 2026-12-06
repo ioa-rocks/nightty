@@ -12,6 +12,15 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 from .widgets import Box, button, confirm, connect_click, connect_key, scrolled
 
 
+class TabLayout(Gtk.BoxLayout):
+    def do_measure(self, widget, orientation, for_size):
+        sizes = Gtk.BoxLayout.do_measure(self, widget, orientation, for_size)
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            # Give short titles room without increasing the minimum tab width.
+            return sizes[0], max(sizes[1], 128), -1, -1
+        return sizes
+
+
 class ShellTabs:
     """Owns the terminal records, the notebook of terminals and the tab buttons in the header.
 
@@ -255,16 +264,18 @@ class ShellTabs:
         title.show()
         terminal.workspace_page_index = index
         tab_group = Box(spacing=0)
+        tab_group.add_css_class("top-tab-group")
+        tab_group.set_layout_manager(TabLayout())
         tab_button = button(tab_name, lambda target=terminal: self.select(target.workspace_page_index))
         tab_button.add_css_class("top-tab")
         tab_button.set_tooltip_text(tab_name)
         tab_button.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-        tab_button.get_child().set_max_width_chars(24)
         close_button = button("×", lambda target=terminal: self.close(target))
         close_button.add_css_class("tab-close")
         close_button.set_tooltip_text(f"Close shell in {folder}")
-        tab_group.pack_start(tab_button, False, False, 0)
+        tab_group.pack_start(tab_button, True, False, 0)
         tab_group.pack_start(close_button, False, False, 0)
+        tab_group.set_hexpand(False)
         self.tab_bar.insert_child_after(tab_group, preceding_tab)
         tab_group.show()
         terminal.workspace_tab_button = tab_button

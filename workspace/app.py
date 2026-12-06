@@ -386,14 +386,22 @@ class Window(Gtk.ApplicationWindow):
             browser = terminal.workspace_browser
             folder = browser["paths"][browser["active"]]
         folder = folder or terminal.workspace_browser["paths"][0]
-        path_label = self.display_path(folder) if mode in {"files", "gallery"} else str(folder)
+        path_label = self.display_path(folder)
+        tab_title = title.removesuffix(" | Nightty")
+        if mode == "console":
+            identity, _separator, title_path = tab_title.partition(":")
+            if title_path.lstrip() in (path_label, str(folder)):
+                user = os.environ.get("USER") or str(os.geteuid())
+                host = socket.gethostname()
+                if (identity in (f"{user}@{host}", f"{user}@{host.split('.')[0]}")
+                        and not self.shells.has_foreground_program(terminal)):
+                    tab_title = ""
         suffix = " · done" if terminal.workspace_exited else ""
-        tab_label = (title.removesuffix(" | Nightty") or path_label) + suffix
+        tab_label = (tab_title or path_label) + suffix
         control = terminal.workspace_tab_button
         if control.get_label() != tab_label:
             control.set_label(tab_label)
             control.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-            control.get_child().set_max_width_chars(24)
         tooltip = f"{title}\n{folder}" if title and title != str(folder) else str(folder)
         if control.get_tooltip_text() != tooltip:
             control.set_tooltip_text(tooltip)

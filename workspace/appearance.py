@@ -29,6 +29,13 @@ headerbar button.suggested-action { background:$accent; color:$header_text; }
 headerbar button.suggested-action label { color:$header_text; }
 headerbar button.top-tab { padding:5px 11px; border-bottom:2px solid transparent; }
 headerbar button.top-tab-active { background:$surface; color:$foreground; border-bottom-color:$accent; }
+.top-tab-group + .top-tab-group {
+    padding-left:1px; background-image:linear-gradient(@pane_rule, @pane_rule);
+    background-size:1px 50%; background-position:left center; background-repeat:no-repeat;
+}
+.top-tab-group + .top-tab-group:dir(rtl) {
+    padding-left:0; padding-right:1px; background-position:right center;
+}
 headerbar button.tab-close { color:$muted; padding:5px 5px; }
 headerbar button.tab-close:hover { color:$header_text; }
 headerbar button.transfer-active { color:#ffad56; font-weight:700; }

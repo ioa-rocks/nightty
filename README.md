@@ -10,11 +10,12 @@ optional agent backend. The existing browser AgentConsole remains independent.
 - Each top-bar tab owns a persistent shell and starts in Shell view. Keyboard
   shortcuts switch that tab to MC-style files, Gallery, or Project; switching
   tabs restores its view and browser folders. An open viewer or editor stays
-  with its tab, including unsaved edits. Shell tabs show the title sent by
-  the terminal program (OSC 0 or 2) and fall back to the current folder when the
-  title is empty. Hover over a tab to see the full title and folder path.
-  Commander and Gallery use `~` for home and `~/…` for its children in pane paths
-  and tab labels.
+  with its tab, including unsaved edits. Tabs use available space for longer
+  titles and shorten them when the bar is crowded. Shell tabs show titles sent
+  by terminal programs (OSC 0 or 2). An empty title or the local shell's
+  `user@host:directory` title displays the current folder. Tab labels and pane
+  paths use `~` for home and `~/…` for its children. Hover over a tab to see the
+  full title and folder path.
   File panes are created on first use, and Gallery controls and thumbnails are
   created only when requested. Shell tabs do not scan folders for unopened browser views.
   Ctrl+PageUp / Ctrl+PageDown cycle tabs. The compact ⇄ button opens background
