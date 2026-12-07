@@ -99,6 +99,7 @@ class Window(Gtk.ApplicationWindow):
         add_tab.set_tooltip_text("New shell tab · Ctrl+Shift+T")
         header.pack_end(add_tab)
         self.workspace_button = button("Shell ▾", self.show_workspace_menu)
+        self.workspace_button.add_css_class("workspace-mode")
         self.workspace_button.set_tooltip_text("Switch between Shell, Commander, and Project")
         header.pack_end(self.workspace_button)
         self.set_titlebar(header)
@@ -182,6 +183,7 @@ class Window(Gtk.ApplicationWindow):
         self.route_browser_arrows(self)
         self.set_mode("console")
         GLib.timeout_add(350, self.operations.update)
+        GLib.timeout_add(200, self.poll_workspace_button)
         GLib.timeout_add_seconds(1, self.refresh_tab_paths)
 
     def ensure_browser(self):
@@ -368,10 +370,25 @@ class Window(Gtk.ApplicationWindow):
             self.mode, "Commander ▾")
         if self.workspace_button.get_label() != mode_label:
             self.workspace_button.set_label(mode_label)
+        self.refresh_workspace_button()
         for terminal, _pid in self.shells.terminals:
             self.refresh_tab_label(terminal)
             css = terminal.workspace_tab_button.get_style_context()
             css.add_class("top-tab-active") if terminal is self.shells.current else css.remove_class("top-tab-active")
+
+    def poll_workspace_button(self):
+        if self.get_visible() and self.mode == "console":
+            self.refresh_workspace_button()
+        return GLib.SOURCE_CONTINUE
+
+    def refresh_workspace_button(self):
+        busy = self.mode == "console" and self.shells.has_foreground_program(self.shells.current)
+        if busy:
+            menu = getattr(self.workspace_button, "nightty_popover", None)
+            if menu is not None and menu.get_visible():
+                menu.popdown()
+        self.workspace_button.set_sensitive(not busy)
+        return not busy
 
     def refresh_tab_label(self, terminal):
         mode = terminal.workspace_mode
@@ -868,6 +885,8 @@ class Window(Gtk.ApplicationWindow):
         self.set_mode(mode)
 
     def show_workspace_menu(self):
+        if not self.refresh_workspace_button():
+            return
         menu = Gtk.Popover()
         menu.nightty_items = []
         content = Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin=9)
@@ -878,6 +897,8 @@ class Window(Gtk.ApplicationWindow):
                                       ("project", "Project", "Ctrl+P")):
             prefix = "●  " if mode == current else "    "
             def choose(target=mode):
+                if not self.refresh_workspace_button():
+                    return
                 menu.popdown()
                 if target == "files" and self.mode in {"files", "gallery"}:
                     self.focus_active_browser()

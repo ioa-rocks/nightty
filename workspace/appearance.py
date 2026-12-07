@@ -25,6 +25,7 @@ CSS = Template("""
 window { background:$background; color:$foreground; font-size:${ui_px}px; }
 headerbar, headerbar:backdrop { background:$header; background-image:none; color:$header_text; border-bottom:1px solid $border; box-shadow:none; }
 headerbar button { background:transparent; color:$header_text; border:0; border-radius:0; padding:4px 9px; box-shadow:none; }
+headerbar button.workspace-mode:disabled { color:$muted; }
 headerbar button.suggested-action { background:$accent; color:$header_text; }
 headerbar button.suggested-action label { color:$header_text; }
 headerbar button.top-tab { padding:5px 11px; border-bottom:2px solid transparent; }

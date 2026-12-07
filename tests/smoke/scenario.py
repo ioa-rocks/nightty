@@ -1793,12 +1793,19 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     window.shells.select(0)
                     window.set_mode("console")
                     shell = window.shells.terminals[0][0]
-                    shell.feed_child(b"sleep 2\n")
+                    window.workspace_button.emit("clicked")
+                    step["shell_menu"] = window.workspace_button.nightty_popover
+                    assert step["shell_menu"].get_visible()
+                    shell.feed_child(b"sleep 6 & sleep 2\n")
                     step["number"] = 24
                 elif number == 24:
                     shell = window.shells.terminals[0][0]
-                    if not window.shells.has_foreground_program(shell):
+                    if (not window.shells.has_foreground_program(shell)
+                            or window.workspace_button.get_sensitive()):
                         return True
+                    assert not step["shell_menu"].get_visible()
+                    window.workspace_button.emit("clicked")
+                    assert window.workspace_button.nightty_popover is step["shell_menu"]
                     assert not window.shells.terminal_shortcut(shell,
                         argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
                     assert not window.key(window,
@@ -1810,8 +1817,13 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     step["number"] = 25
                 elif number == 25:
                     shell = window.shells.terminals[0][0]
-                    if window.shells.has_foreground_program(shell):
+                    if (window.shells.has_foreground_program(shell)
+                            or not window.workspace_button.get_sensitive()):
                         return True
+                    window.workspace_button.emit("clicked")
+                    assert window.workspace_button.nightty_popover.get_visible()
+                    window.workspace_button.nightty_popover.popdown()
+                    checks.append("the header mode menu follows terminal foreground ownership")
                     assert window.shells.terminal_shortcut(shell,
                         argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
                     assert window.mode == "project"

@@ -277,7 +277,9 @@ search again; Escape or Close returns to the original folder. This search finds
   shell tab. Right-click a tab and choose **Move Left** or **Move Right** to
   change its position. All tabs have the same shell controls.
 - The current Shell, Commander or Project mode appears as a dropdown in the top
-  bar; each pane header exposes Sort, View and Locations, with Find inside the path.
+  bar. The dropdown is disabled while a foreground program owns the current
+  tab's terminal and becomes available when the shell takes it back. Each pane
+  header exposes Sort, View and Locations, with Find inside the path.
 - Ctrl+O: switch the current tab between its shell and previous view at the
   shell prompt, syncing an idle shell to the active pane's folder. During a
   foreground program, it goes to that program instead;
