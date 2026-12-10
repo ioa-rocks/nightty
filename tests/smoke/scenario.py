@@ -21,6 +21,7 @@ from workspace.app import Gdk, Gio, GLib, Gtk, Pango, Vte, Window, widget_childr
 from workspace.cli import Application
 from workspace.gallery import THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, geometry
 from workspace.model import State
+from workspace.shells import BROWSER_COMMAND_RESULT
 
 from .fakes import FakeAgents
 from .fixtures import build
@@ -1456,9 +1457,11 @@ def run_smoke(args, controls_only=False, capture_only=False):
                 elif number == 15:
                     terminal = window.command_terminal
                     terminal_text = terminal.get_text_format(Vte.Format.TEXT) or ""
-                    if "WORKSPACE_COMMAND_OK" not in terminal_text or str(child) not in terminal_text:
+                    lines = terminal_text.splitlines()
+                    if "WORKSPACE_COMMAND_OK" not in lines or str(child) not in lines:
                         return True
-                    assert "cd --" not in terminal_text
+                    command = next(line for line in lines if "printf 'WORKSPACE_COMMAND_OK" in line)
+                    assert "&&" not in command
                     screenshot("command-output")
                     assert window.shells.terminal_shortcut(terminal,
                         argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
@@ -1774,22 +1777,23 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     window.shells.select(1)
                     assert window.panes[0].path == bulk
                     checks.append("workspace tabs retain independent browser folders")
-                    tab = window.shells.terminals[1][0]
                     folder = child / "assets"
-                    shell_folder = tab.workspace_cwd
-                    pending = len(tab.workspace_pending)
                     window.panes[0].navigate(folder)
-                    window.set_mode("console")
-                    assert tab.workspace_cwd == shell_folder
-                    assert tab.workspace_tab_button.get_label() == str(shell_folder)
-                    assert len(tab.workspace_pending) == pending
-                    window.set_mode("files")
+                    step["number"] = 63
+                elif number == 63:
+                    tab = window.shells.current
+                    if window.shells.update_cwd(tab) != child / "assets":
+                        return True
+                    assert window.mode == "files"
                     window.set_mode("gallery")
                     window.panes[0].navigate(child)
-                    window.set_mode("console")
-                    assert len(tab.workspace_pending) == pending
-                    assert tab.workspace_cwd == shell_folder
-                    checks.append("browser navigation never sends cd from Files or Gallery")
+                    step["number"] = 64
+                elif number == 64:
+                    tab = window.shells.current
+                    if window.shells.update_cwd(tab) != child:
+                        return True
+                    assert window.mode == "gallery"
+                    checks.append("Files and Gallery navigation sync the idle shell without switching views")
                     window.shells.select(0)
                     window.set_mode("console")
                     shell = window.shells.terminals[0][0]
@@ -1865,6 +1869,11 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
                     assert right.path == project
                     step["left_before_cdd"] = left.path
+                    step["number"] = 65
+                elif number == 65:
+                    short_tab = step["short_tab"]
+                    if window.shells.update_cwd(short_tab) != project:
+                        return True
                     window.set_mode("console")
                     folder = shlex.quote(str(child / "assets"))
                     short_tab.feed_child(f'cdd() {{ cd "$1"; }}; cdd {folder}\n'.encode())
@@ -1880,6 +1889,27 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.mode == "files" and window.active is right
                     assert right.path == child / "assets" and left.path == step["left_before_cdd"]
                     checks.append("Shell directory changes, including shell functions, update only the active pane")
+                    if BROWSER_COMMAND_RESULT is not None:
+                        folder = shlex.quote(str(output))
+                        short_tab.feed_child(f'cdd() {{ cd {folder}; }}\n'.encode())
+                        step["number"] = 61
+                    else:
+                        short_tab.feed_child(b"exit\n")
+                        step["number"] = 27
+                elif number == 61:
+                    window.command_entry.grab_focus()
+                    window.command_entry.set_text("cdd")
+                    window.command_entry.emit("activate")
+                    assert window.mode == "console"
+                    step["number"] = 62
+                elif number == 62:
+                    if window.mode == "console":
+                        return True
+                    left, right = window.panes
+                    assert window.mode == "files" and window.active is right
+                    assert right.path == output and left.path == step["left_before_cdd"]
+                    checks.append("Commander cdd returns automatically and changes only its originating pane")
+                    short_tab = step["short_tab"]
                     short_tab.feed_child(b"exit\n")
                     step["number"] = 27
                 elif number == 27:

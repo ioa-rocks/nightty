@@ -377,8 +377,12 @@ class Window(Gtk.ApplicationWindow):
             css.add_class("top-tab-active") if terminal is self.shells.current else css.remove_class("top-tab-active")
 
     def poll_workspace_button(self):
-        if self.get_visible() and self.mode == "console":
-            self.refresh_workspace_button()
+        if self.get_visible():
+            terminal = self.shells.current
+            if self.mode == "console":
+                self.refresh_workspace_button()
+            if terminal is not None:
+                self.shells.flush_commands(terminal)
         return GLib.SOURCE_CONTINUE
 
     def refresh_workspace_button(self):
@@ -460,6 +464,8 @@ class Window(Gtk.ApplicationWindow):
         self.refresh_file_footer(pane)
         if pane is not self.active:
             return
+        if self.mode in {"files", "gallery"} and not self.shells.restoring:
+            self.sync_shell_to_active_pane()
         self.update_command_prompt()
         self.refresh_mode_buttons()
         self.load_project_context(pane.local_folder)
@@ -982,6 +988,9 @@ class Window(Gtk.ApplicationWindow):
         terminal = self.shells.current
         inspector = self.inspector
         return_mode = previous_mode
+        if (previous_mode == "console" and mode != "console" and not self.shells.restoring
+                and self.shells.has_foreground_program(terminal)):
+            return
         if (previous_mode == "inspect" and mode != "inspect" and inspector is not None
                 and not self.shells.restoring):
             if not inspector.can_leave(
@@ -1024,6 +1033,9 @@ class Window(Gtk.ApplicationWindow):
             terminal.workspace_mode = mode
         if mode == "inspect":
             self.inspector_stack.set_visible_child(inspector.widget)
+        if previous_mode == "console" and mode in {"files", "gallery"}:
+            # Let the selected pane take focus instead of GTK's remembered browser widget.
+            self.set_focus(None)
         self.stack.set_visible_child_name("files" if mode in {"files", "gallery"} else mode)
         self.command_row.show() if mode in {"files", "gallery"} else self.command_row.hide()
         self.info_box.show() if mode == "project" else self.info_box.hide()
@@ -1082,6 +1094,8 @@ class Window(Gtk.ApplicationWindow):
                 self.refresh_folder_footer(self.active)
                 self.refresh_file_footer(self.active)
                 self.focus_active_browser()
+        if mode in {"files", "gallery"}:
+            self.sync_shell_to_active_pane()
         self.refresh_mode_buttons()
         for pane in self.panes:
             self.refresh_pane_controls(pane)
@@ -1428,24 +1442,6 @@ class Window(Gtk.ApplicationWindow):
                 self.status.set_text(f"cd: not a directory: {target}")
                 return
             pane.navigate(target)
-            if pane.archive is not None:
-                self.focus_active_browser()
-                return
-            terminal = self.shell_for_commands()
-            if self.shells.has_foreground_program(terminal):
-                terminal.workspace_cwd = None
-                self.status.set_text("Folder changed; the shell is busy and will sync at its next command.")
-                if self.mode != "gallery" or target == previous_directory:
-                    self.focus_active_browser()
-                return
-            if terminal.workspace_cwd != target:
-                natural_command = name != "-" and "$" not in command and "~" not in command
-                shell_command = (command if natural_command and terminal.workspace_cwd == previous_directory
-                                 else f"cd {shlex.quote(str(target))}")
-                self.shells.queue_browser_command(terminal, shell_command + "\n", target)
-            else:
-                terminal.workspace_browser_cwd = target
-            self.shells.notebook.set_current_page(terminal.workspace_page_index)
             if self.mode != "gallery" or target == previous_directory:
                 self.focus_active_browser()
 
@@ -1477,9 +1473,18 @@ class Window(Gtk.ApplicationWindow):
             self.command_entry.set_text(command)
             self.status.set_text("Shell is busy; wait for the prompt or use its terminal view.")
             return
-        payload = (f"cd {shlex.quote(str(directory))} && {command}\n"
-                   if terminal.workspace_cwd != directory else command + "\n")
-        self.shells.queue_browser_command(terminal, payload, directory)
+        if terminal.workspace_prompt_input:
+            self.command_entry.set_text(command)
+            self.status.set_text("Finish or clear the current command in the shell first.")
+            return
+        on_success = None
+        if command == "cdd":
+            index, source, return_mode = self.active.index, self.active.path, self.mode
+
+            def on_success():
+                self.finish_cdd(terminal, index, source, return_mode)
+
+        self.shells.queue_browser_command(terminal, command, directory, on_success=on_success)
         self.command_refresh_pending = True
         self.set_mode("console")
         self.shells.notebook.set_current_page(terminal.workspace_page_index)
@@ -1505,33 +1510,46 @@ class Window(Gtk.ApplicationWindow):
             self.set_mode("console")
 
     def sync_active_pane_to_shell(self, terminal):
+        if terminal.workspace_requested_folder is not None or terminal.workspace_pending:
+            return
         folder = self.shells.update_cwd(terminal)
         if folder is None or folder == terminal.workspace_browser_cwd:
             return
+        index = (self.active.index if self.shells.browser_state_tab is terminal
+                 else terminal.workspace_browser["active"])
+        self.apply_shell_folder(terminal, index, folder)
+
+    def finish_cdd(self, terminal, index, source, return_mode):
+        folder = self.shells.update_cwd(terminal, wait_for_output=False)
+        if folder is None:
+            return
+        origin = (self.panes[index].path if self.shells.browser_state_tab is terminal
+                  else terminal.workspace_browser["paths"][index])
+        if folder != terminal.workspace_browser_cwd and origin == source:
+            self.apply_shell_folder(terminal, index, folder)
+        terminal.workspace_browser_cwd = folder
+        if self.shells.current is terminal and self.mode == "console":
+            self.set_mode(return_mode)
+
+    def apply_shell_folder(self, terminal, index, folder):
         terminal.workspace_browser_cwd = folder
         if self.shells.browser_state_tab is terminal:
-            if self.active.path != folder:
-                self.active.navigate(folder)
+            pane = self.panes[index]
+            if pane.path != folder:
+                pane.navigate(folder)
         else:
             browser = terminal.workspace_browser
             paths = list(browser["paths"])
-            paths[browser["active"]] = folder
+            paths[index] = folder
             browser["paths"] = tuple(paths)
             archives = list(browser["archives"])
-            archives[browser["active"]] = None
+            archives[index] = None
             browser["archives"] = tuple(archives)
 
     def sync_shell_to_active_pane(self):
         terminal = self.shells.current
-        if (terminal is None or terminal.workspace_exited or self.active is None
-                or self.shells.has_foreground_program(terminal)):
-            return
-        self.shells.update_cwd(terminal)
-        folder = self.active.local_folder
-        if terminal.workspace_cwd == folder:
-            terminal.workspace_browser_cwd = folder
-            return
-        self.shells.queue_browser_command(terminal, f"cd {shlex.quote(str(folder))}\n", folder)
+        if terminal is not None and not terminal.workspace_exited and self.active is not None:
+            self.shells.request_directory(terminal, self.active.local_folder)
 
     def mode_shortcut(self, key):
         key = (key or "").lower()

@@ -4,12 +4,21 @@
 import os
 from pathlib import Path
 import re
+import secrets
+import shlex
 import signal
 from urllib.parse import urlsplit
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
 from .widgets import Box, button, confirm, connect_click, connect_key, scrolled
+
+
+BROWSER_COMMAND_RESULT = "vte.ext.nightty.command"
+if hasattr(Vte, "install_termprop"):
+    Vte.install_termprop(BROWSER_COMMAND_RESULT, Vte.PropertyType.UINT, Vte.PropertyFlags.EPHEMERAL)
+else:
+    BROWSER_COMMAND_RESULT = None
 
 
 class TabLayout(Gtk.BoxLayout):
@@ -172,9 +181,8 @@ class ShellTabs:
             return False
         return True
 
-    def update_cwd(self, terminal):
-        if (not terminal.workspace_ready or terminal.workspace_pending
-                or self.has_foreground_program(terminal)):
+    def update_cwd(self, terminal, *, wait_for_output=True):
+        if (wait_for_output and not terminal.workspace_ready) or self.has_foreground_program(terminal):
             return
         record = next((record for record in self.terminals if record[0] is terminal), None)
         if record is None or not record[1]:
@@ -186,17 +194,76 @@ class ShellTabs:
         terminal.workspace_cwd = folder
         return folder
 
-    def queue_browser_command(self, terminal, command, folder):
-        terminal.workspace_pending.append(command)
-        terminal.workspace_cwd = folder
-        terminal.workspace_browser_cwd = folder
+    def request_directory(self, terminal, folder):
+        terminal.workspace_requested_folder = folder
         self.flush_commands(terminal)
 
+    def queue_browser_command(self, terminal, command, folder, *, on_success=None):
+        terminal.workspace_pending.append((command, folder, on_success))
+        self.flush_commands(terminal)
+
+    def flush_commands(self, terminal):
+        pending = terminal.workspace_pending
+        folder = pending[0][1] if pending else terminal.workspace_requested_folder
+        if (folder is None or not terminal.workspace_ready or terminal.workspace_exited
+                or terminal.workspace_prompt_input):
+            return
+        actual = self.update_cwd(terminal)
+        if actual is None:
+            return
+        attempted = terminal.workspace_attempted_folder
+        terminal.workspace_attempted_folder = None
+        if actual != folder and not self.same_directory(actual, folder):
+            if attempted == folder:
+                # The shell has shown the cd error. Discard commands for that folder.
+                pending[:] = [entry for entry in pending if entry[1] != folder]
+                if terminal.workspace_requested_folder == folder:
+                    terminal.workspace_requested_folder = None
+                return
+            terminal.workspace_attempted_folder = folder
+            self.send_browser_line(terminal, f"cd {shlex.quote(str(folder))}")
+            return
+        terminal.workspace_browser_cwd = actual
+        if terminal.workspace_requested_folder == folder:
+            terminal.workspace_requested_folder = None
+        if pending:
+            command, _folder, on_success = pending.pop(0)
+            self.send_browser_line(terminal, command, on_success=on_success)
+
     @staticmethod
-    def flush_commands(terminal):
-        if terminal.workspace_ready and not terminal.workspace_exited and terminal.workspace_pending:
-            terminal.workspace_ready = False
-            terminal.feed_child(terminal.workspace_pending.pop(0).encode("utf-8"))
+    def same_directory(actual, desired):
+        try:
+            return actual.samefile(desired)
+        except OSError:
+            return False
+
+    @staticmethod
+    def send_browser_line(terminal, command, *, on_success=None):
+        terminal.workspace_command_completion = None
+        if on_success is not None and BROWSER_COMMAND_RESULT is not None:
+            token = secrets.randbits(63) * 2
+            terminal.workspace_command_completion = (token, on_success)
+            completion = f"printf '\\033]666;{BROWSER_COMMAND_RESULT}=%s\\033\\134'"
+            command += f" && {completion} {token} || {completion} {token + 1}"
+        terminal.workspace_ready = False
+        terminal.feed_child((command + "\n").encode("utf-8"))
+
+    @staticmethod
+    def browser_command_finished(terminal, prop):
+        completion = terminal.workspace_command_completion
+        received, token = terminal.get_termprop_uint(prop)
+        if completion is None or not received or token not in (completion[0], completion[0] + 1):
+            return
+
+        def finish():
+            if terminal.workspace_command_completion is completion:
+                terminal.workspace_command_completion = None
+                if token == completion[0]:
+                    completion[1]()
+            return GLib.SOURCE_REMOVE
+
+        # The termprop handler can only call VTE's termprop APIs during signal emission.
+        GLib.idle_add(finish)
 
     def terminal_shortcut(self, _terminal, event):
         key = (Gdk.keyval_name(event.keyval) or "").lower()
@@ -205,7 +272,10 @@ class ShellTabs:
         alt = bool(event.state & Gdk.ModifierType.ALT_MASK)
         if self.top_tab_shortcut(Gdk.keyval_name(event.keyval), event.state):
             return True
+        if control and not shift and not alt and key == "c":
+            _terminal.workspace_command_completion = None
         if (control or shift) and not alt and key in {"return", "kp_enter"}:
+            self.terminal_input(_terminal, "\n", 1)
             _terminal.feed_child(b"\n")
             return True
         if (key in {"insert", "kp_insert"}
@@ -235,10 +305,19 @@ class ShellTabs:
             return True
         return False
 
+    def terminal_input(self, terminal, value, _length):
+        if self.has_foreground_program(terminal):
+            return
+        terminal.workspace_prompt_input = not value.endswith(("\r", "\n", "\x03"))
+        if not terminal.workspace_prompt_input:
+            terminal.workspace_ready = False
+
     def has_foreground_program(self, terminal):
         record = next((record for record in self.terminals if record[0] is terminal), None)
         if record is None or not record[1]:
             return False
+        if terminal.workspace_command_completion is not None:
+            return True
         try:
             pty = terminal.get_pty()
             return pty is not None and os.tcgetpgrp(pty.get_fd()) != os.getpgid(record[1])
@@ -278,11 +357,16 @@ class ShellTabs:
         terminal.set_scroll_on_keystroke(True)
         connect_click(terminal, self.menu)
         connect_key(terminal, self.terminal_shortcut, capture=True)
+        terminal.connect("commit", self.terminal_input)
         terminal.workspace_ready = False
+        terminal.workspace_prompt_input = False
         terminal.workspace_spawned = False
         terminal.workspace_ready_source = 0
         terminal.workspace_exited = False
         terminal.workspace_pending = []
+        terminal.workspace_requested_folder = None
+        terminal.workspace_attempted_folder = None
+        terminal.workspace_command_completion = None
         terminal.workspace_mode = "console"
         terminal.workspace_inspector = None
         terminal.workspace_output_return_mode = "files"
@@ -346,6 +430,8 @@ class ShellTabs:
             self.current = terminal
         terminal.connect("notify::window-title",
                          lambda changed, _property: self.window.refresh_tab_label(changed))
+        if BROWSER_COMMAND_RESULT is not None:
+            terminal.connect(f"termprop-changed::{BROWSER_COMMAND_RESULT}", self.browser_command_finished)
 
         def exited(*_):
             record[1] = 0

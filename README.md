@@ -71,16 +71,20 @@ optional agent backend. The existing browser AgentConsole remains independent.
 - Project mode: the selected folder's inherited context, readable documents,
   images and linked work, using the full window.
 - A real embedded VTE terminal in every tab. Files and Gallery share an MC-style
-  command line: typing from either browser pane enters it. Enter runs a command
-  in that tab's shell from the active pane's folder, and a simple `cd` changes
-  that pane's folder. Commands show the shell while they run. At a shell prompt,
+  command line: typing from either browser pane enters it. The idle shell
+  changes directory as you navigate or activate a pane. Enter submits your
+  command from that pane's folder, and a simple `cd` changes the pane's folder.
+  Commands show the shell while they run. Bare `cdd` opens
+  your shell's directory picker and returns to Commander when it closes
+  successfully, applying the selected folder to the pane that launched it.
+  This return uses VTE 0.78 or newer. At a shell prompt,
   Ctrl+O switches between shell and the tab's previous view. When the shell
   changes directory, opening Commander follows it in the active pane. From
   Files or Gallery, Ctrl+O brings an idle shell to the active pane's folder.
-  While another program owns the terminal, Ctrl+O goes to that program,
-  including through SSH.
-  Browser navigation itself never injects commands into a running shell or
-  agent. Typing `exit` in the final shell tab quits Nightty. Hiding the window
+  While a foreground program owns the terminal, Commander stays unavailable
+  and Ctrl+O goes to that program, including through SSH. Background jobs
+  leave the shell available at its prompt.
+  Typing `exit` in the final shell tab quits Nightty. Hiding the window
   preserves terminal processes. Ctrl+click opens
   terminal URLs and simple file paths with the desktop's default application.
 - Native access to existing Second Brain agent profiles and sessions. Only an
