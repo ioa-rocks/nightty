@@ -1484,7 +1484,7 @@ class Window(Gtk.ApplicationWindow):
             return
         if terminal.workspace_prompt_input:
             self.command_entry.set_text(command)
-            self.status.set_text("Finish or clear the current command in the shell first.")
+            self.status.set_text("Ctrl+O to finish the shell line or clear it with Ctrl+C.")
             return
         on_success = None
         if command == "cdd":

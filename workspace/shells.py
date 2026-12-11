@@ -306,11 +306,20 @@ class ShellTabs:
         return False
 
     def terminal_input(self, terminal, value, _length):
-        if self.has_foreground_program(terminal):
+        # VTE sends focus reports through the same signal as keyboard input.
+        if value in ("\x1b[I", "\x1b[O") or self.has_foreground_program(terminal):
             return
-        terminal.workspace_prompt_input = not value.endswith(("\r", "\n", "\x03"))
-        if not terminal.workspace_prompt_input:
+        if value.endswith(("\r", "\n", "\x03")):
+            terminal.workspace_prompt_input = False
+            terminal.workspace_prompt_at_end = True
             terminal.workspace_ready = False
+        elif value == "\x15" and terminal.workspace_prompt_at_end:
+            # Readline's Ctrl+U erases back to the beginning of the line.
+            terminal.workspace_prompt_input = False
+        else:
+            terminal.workspace_prompt_input = True
+            if not value.isprintable() and value not in ("\x08", "\x7f"):
+                terminal.workspace_prompt_at_end = False
 
     def has_foreground_program(self, terminal):
         record = next((record for record in self.terminals if record[0] is terminal), None)
@@ -360,6 +369,7 @@ class ShellTabs:
         terminal.connect("commit", self.terminal_input)
         terminal.workspace_ready = False
         terminal.workspace_prompt_input = False
+        terminal.workspace_prompt_at_end = True
         terminal.workspace_spawned = False
         terminal.workspace_ready_source = 0
         terminal.workspace_exited = False

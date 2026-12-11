@@ -1946,7 +1946,15 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         return True
                     checks.append("Both panels refresh after file creation from Commander or Shell")
                     short_tab = step["short_tab"]
-                    short_tab.feed_child(b"exit\n")
+                    window.toggle_shell_output()
+                    short_tab.feed_child(b"unfinished line")
+                    short_tab.feed_child(b"\x15")
+                    short_tab.emit("commit", "\x1b[O", 3)
+                    window.toggle_shell_output()
+                    assert window.mode == "files"
+                    window.command_entry.set_text("exit")
+                    window.command_entry.emit("activate")
+                    assert window.mode == "console"
                     step["number"] = 27
                 elif number == 27:
                     short_tab = step["short_tab"]
@@ -1954,7 +1962,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         return True
                     assert len(window.shells.terminals) == 2
                     assert window.shells.current is window.shells.terminals[1][0]
-                    checks.append("exiting shell tabs close without changing other tabs")
+                    checks.append("Commander exit closes its shell tab after cleared input and focus reports")
                     window.activate_pane(window.panes[0])
                     window.panes[0].navigate(child)
                     window.set_mode("gallery")
