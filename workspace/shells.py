@@ -364,6 +364,7 @@ class ShellTabs:
         terminal.workspace_ready_source = 0
         terminal.workspace_exited = False
         terminal.workspace_pending = []
+        terminal.workspace_browser_refresh_pending = False
         terminal.workspace_requested_folder = None
         terminal.workspace_attempted_folder = None
         terminal.workspace_command_completion = None

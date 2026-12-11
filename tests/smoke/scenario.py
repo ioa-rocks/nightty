@@ -1894,8 +1894,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         short_tab.feed_child(f'cdd() {{ cd {folder}; }}\n'.encode())
                         step["number"] = 61
                     else:
-                        short_tab.feed_child(b"exit\n")
-                        step["number"] = 27
+                        step["number"] = 66
                 elif number == 61:
                     window.command_entry.grab_focus()
                     window.command_entry.set_text("cdd")
@@ -1909,6 +1908,42 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.mode == "files" and window.active is right
                     assert right.path == output and left.path == step["left_before_cdd"]
                     checks.append("Commander cdd returns automatically and changes only its originating pane")
+                    step["number"] = 66
+                elif number == 66:
+                    folder = root / "shell-refresh"
+                    folder.mkdir()
+                    for pane in window.panes:
+                        pane.navigate(folder)
+                    step["number"] = 67
+                elif number == 67:
+                    if not all(pane.entries_ready() for pane in window.panes):
+                        return True
+                    window.command_entry.set_text("> newfile.txt")
+                    window.command_entry.emit("activate")
+                    assert window.mode == "console"
+                    step["number"] = 68
+                elif number in {68, 70}:
+                    short_tab = step["short_tab"]
+                    name = "newfile.txt" if number == 68 else "terminal-file.txt"
+                    if not short_tab.workspace_ready or not (root / "shell-refresh" / name).is_file():
+                        return True
+                    assert window.shells.terminal_shortcut(short_tab,
+                        argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
+                    assert window.mode == "files"
+                    step["number"] = number + 1
+                elif number == 69:
+                    if not all(any(row[1] == "newfile.txt" for row in pane.entries)
+                               for pane in window.panes):
+                        return True
+                    window.toggle_shell_output()
+                    assert window.mode == "console"
+                    step["short_tab"].feed_child(b"> terminal-file.txt\n")
+                    step["number"] = 70
+                elif number == 71:
+                    if not all(any(row[1] == "terminal-file.txt" for row in pane.entries)
+                               for pane in window.panes):
+                        return True
+                    checks.append("Both panels refresh after file creation from Commander or Shell")
                     short_tab = step["short_tab"]
                     short_tab.feed_child(b"exit\n")
                     step["number"] = 27

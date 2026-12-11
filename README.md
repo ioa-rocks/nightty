@@ -79,7 +79,8 @@ optional agent backend. The existing browser AgentConsole remains independent.
   successfully, applying the selected folder to the pane that launched it.
   This return uses VTE 0.78 or newer. At a shell prompt,
   Ctrl+O switches between shell and the tab's previous view. When the shell
-  changes directory, opening Commander follows it in the active pane. From
+  changes directory, opening Commander follows it in the active pane.
+  Returning from the shell refreshes both panes. From
   Files or Gallery, Ctrl+O brings an idle shell to the active pane's folder.
   While a foreground program owns the terminal, Commander stays unavailable
   and Ctrl+O goes to that program, including through SSH. Background jobs

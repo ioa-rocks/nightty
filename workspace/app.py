@@ -68,7 +68,6 @@ class Window(Gtk.ApplicationWindow):
         self.command_no_action_keys = set()
         self.command_no_action_clear_source = 0
         self.command_terminal = None
-        self.command_refresh_pending = False
         self.output_return_mode = "files"
         self.project_return_mode = "files"
         self.set_default_size(1400, 900)
@@ -383,6 +382,7 @@ class Window(Gtk.ApplicationWindow):
                 self.refresh_workspace_button()
             if terminal is not None:
                 self.shells.flush_commands(terminal)
+                self.refresh_browser_after_shell(terminal)
         return GLib.SOURCE_CONTINUE
 
     def refresh_workspace_button(self):
@@ -1051,6 +1051,7 @@ class Window(Gtk.ApplicationWindow):
             if not self.shells.terminals:
                 self.shells.new(reveal=False)
             terminal = self.shells.terminals[self.shells.notebook.get_current_page()][0]
+            terminal.workspace_browser_refresh_pending = bool(self.panes)
             terminal.grab_focus()
         elif mode == "inspect":
             inspector.focus_document()
@@ -1071,9 +1072,6 @@ class Window(Gtk.ApplicationWindow):
                 selected = self.active.selected_paths()
                 self.selection = selected[0] if selected else None
                 self.active.view.grab_focus()
-                if self.command_refresh_pending:
-                    self.command_refresh_pending = False
-                    self.active.refresh()
                 self.update_command_prompt()
                 self.refresh_folder_footer(self.active)
                 self.refresh_file_footer(self.active)
@@ -1095,6 +1093,8 @@ class Window(Gtk.ApplicationWindow):
                 self.refresh_file_footer(self.active)
                 self.focus_active_browser()
         if mode in {"files", "gallery"}:
+            if terminal is not None:
+                self.refresh_browser_after_shell(terminal)
             self.sync_shell_to_active_pane()
         self.refresh_mode_buttons()
         for pane in self.panes:
@@ -1108,6 +1108,15 @@ class Window(Gtk.ApplicationWindow):
         if self.mode == mode and self.get_visible() and not text_has_focus(self.get_focus()):
             self.focus_active_browser()
         return False
+
+    def refresh_browser_after_shell(self, terminal):
+        if (self.mode not in {"files", "gallery"} or not terminal.workspace_browser_refresh_pending
+                or not terminal.workspace_ready or terminal.workspace_pending
+                or self.shells.has_foreground_program(terminal)):
+            return
+        terminal.workspace_browser_refresh_pending = False
+        for pane in self.panes:
+            pane.refresh()
 
     def focus_active_browser(self):
         if self.mode == "gallery":
@@ -1485,7 +1494,6 @@ class Window(Gtk.ApplicationWindow):
                 self.finish_cdd(terminal, index, source, return_mode)
 
         self.shells.queue_browser_command(terminal, command, directory, on_success=on_success)
-        self.command_refresh_pending = True
         self.set_mode("console")
         self.shells.notebook.set_current_page(terminal.workspace_page_index)
         terminal.grab_focus()
