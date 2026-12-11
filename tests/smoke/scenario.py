@@ -687,6 +687,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert markers["run.sh"] == "*run.sh"
                     colors = {row[1]: row[4] for row in window.panes[0].store}
                     assert colors["assets"] == window.palette["directory"]
+                    assert colors["draft.md"] == window.palette["document"]
                     assert colors["mystery.blob"] == window.palette["unknown"]
                     checks.append("compact file type prefixes")
                     window.command_entry.grab_focus()

@@ -143,7 +143,8 @@ font is DejaVu Sans Mono at 26 pixels, regular weight, close to the font resolve
 from the operator's Kitty `monospace` setting at 20 points on a 96 DPI display.
 The palette matches the operator's MC skin through Kitty's Solarized colors:
 directories use Kitty's normal white (`#eee8d5`), unknown files are gray, and
-recognized types get distinct colors. The embedded terminal uses the same
+recognized types get distinct colors, including the document color for `.md`
+and `.markdown` filenames. The embedded terminal uses the same
 16-color palette, with separate normal text and background colors matching
 Kitty. Edit the JSON and restart Nightty, or pass
 `--appearance /path/to/appearance.json` to try another palette.
@@ -219,8 +220,9 @@ section boundary to continue, or use Ctrl+Home and Ctrl+End to jump.
 F4 opens the built-in editor for UTF-8 text files up to 1 MiB. Save with F2 or
 Ctrl+S. The editor asks before discarding unsaved changes and reports if the
 file changed on disk before a save. Both modes select syntax highlighting by
-filename for files up to 128 KiB, including language-tagged Markdown code blocks
-and scripts in HTML. Plain text uses the configured foreground color.
+filename for files up to 128 KiB. Markdown highlighting covers headings,
+emphasis, links, inline code and language-tagged code blocks. HTML highlighting
+includes embedded scripts. Plain text uses the configured foreground color.
 
 In Files, Insert or Ctrl+T marks a file and advances the cursor; Shift+Up/Down
 marks the current file and moves in that direction. Right-click toggles a mark

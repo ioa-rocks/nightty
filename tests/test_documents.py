@@ -95,12 +95,24 @@ class DocumentTests(unittest.TestCase):
 
     @unittest.skipIf(get_lexer_for_filename is None, "Pygments is not installed")
     def test_highlights_embedded_code_and_skips_large_text(self):
-        source = "Prose\r\n\r\n```python\r\ndef greet():\r\n    return 6\r\n```\r\n"
-        colors = {source[start:end]: color for start, end, color in syntax_colors("file.md", source)}
+        source = "Prose\r\n\r\n```python\r\ndef greet():\r\n    return 6\r\n```"
+        spans = syntax_colors("file.md", source)
+        colors = {source[start:end]: color for start, end, color in spans}
         self.assertIn("def", colors)
         self.assertIn("greet", colors)
         self.assertNotIn("Prose", colors)
+        self.assertEqual(spans[-1][1], len(source))
         self.assertEqual(syntax_colors("file.py", "x" * (HIGHLIGHT_MAX_BYTES + 1)), [])
+
+    @unittest.skipIf(get_lexer_for_filename is None, "Pygments is not installed")
+    def test_highlights_markdown_headings_and_emphasis(self):
+        source = "# 日本語\r\n\r\nProse with **bold**, *italics* and `code`.\r\n\r\n## Last heading"
+        for filename in ("file.md", "file.MD", "file.markdown"):
+            with self.subTest(filename=filename):
+                spans = syntax_colors(filename, source)
+                self.assertEqual([source[start:end] for start, end, _ in spans],
+                                 ["# 日本語", "**bold**", "*italics*", "`code`", "## Last heading"])
+                self.assertEqual(spans[-1][1], len(source))
 
     @unittest.skipIf(get_lexer_for_filename is None, "Pygments is not installed")
     def test_uses_filename_to_keep_plain_text_uncolored(self):

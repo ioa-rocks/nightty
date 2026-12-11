@@ -279,7 +279,7 @@ class Window(Gtk.ApplicationWindow):
             return self.palette["video"]
         if suffix in {".mp3", ".flac", ".wav", ".ogg", ".m4a", ".opus", ".aac"}:
             return self.palette["audio"]
-        if suffix in {".pdf", ".doc", ".docx", ".odt", ".epub"}:
+        if suffix in {".pdf", ".doc", ".docx", ".odt", ".epub", ".md", ".markdown"}:
             return self.palette["document"]
         if suffix in {".py", ".go", ".js", ".ts", ".rs", ".c", ".h", ".sh", ".css", ".scss"}:
             return self.palette["source"]
@@ -287,7 +287,7 @@ class Window(Gtk.ApplicationWindow):
             return self.palette["data"]
         if suffix in {".gz", ".xz", ".bz2", ".7z", ".rar"} or archive_format(path) is not None:
             return self.palette["archive"]
-        if suffix in {".txt", ".md", ".rst", ".org", ".srt", ".log", ".html", ".htm"}:
+        if suffix in {".txt", ".rst", ".org", ".srt", ".log", ".html", ".htm"}:
             return self.palette["foreground"]
         return self.palette["unknown"]
 
