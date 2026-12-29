@@ -1581,7 +1581,7 @@ class Window(Gtk.ApplicationWindow):
         if any(inspector.saving for inspector in inspectors):
             return False
         unsaved = [inspector.path.name for inspector in inspectors if inspector.dirty]
-        active_terminals = any(pid for _terminal, pid in self.shells.terminals)
+        active_terminals = any(terminal.workspace_session is not None for terminal, _pid in self.shells.terminals)
         active_jobs = bool(self.operations.running())
         if (active_terminals or active_jobs or unsaved) and not confirmed:
             question = ("Quit Nightty and close its terminals?" if active_terminals
@@ -1595,6 +1595,8 @@ class Window(Gtk.ApplicationWindow):
                 detail += f" Unsaved changes in {len(unsaved)} tabs will be discarded."
             confirm(self, question, detail, lambda: self.quit(confirmed=True), on_cancel)
             return False
+        for terminal, _pid in self.shells.terminals:
+            self.shells.release_session(terminal)
         self.operations.shutdown()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.listing_pool.shutdown(wait=False, cancel_futures=True)

@@ -6,11 +6,11 @@ from pathlib import Path
 import re
 import secrets
 import shlex
-import signal
 from urllib.parse import urlsplit
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
+from . import session
 from .widgets import Box, button, confirm, connect_click, connect_key, scrolled
 
 
@@ -163,6 +163,17 @@ class ShellTabs:
             item = button(title, lambda step=direction: move(step))
             item.set_sensitive(0 <= terminal.workspace_page_index + direction < len(self.terminals))
             content.append(item)
+
+        def detach_for_ssh():
+            menu.popdown()
+            confirm(self.window, "Detach this tab for SSH?",
+                    "SSH into this machine as the same user and run nightty --attach. "
+                    "Run nightty --list to see detached sessions and their IDs.",
+                    lambda: self.close(terminal, force=True, detach=True))
+
+        item = button("Detach for SSH…", detach_for_ssh)
+        item.set_sensitive(terminal.workspace_spawned and not terminal.workspace_exited)
+        content.append(item)
         menu.set_child(content)
         menu.set_parent(anchor)
         menu.connect("closed", closed)
@@ -371,6 +382,8 @@ class ShellTabs:
         terminal.workspace_prompt_input = False
         terminal.workspace_prompt_at_end = True
         terminal.workspace_spawned = False
+        terminal.workspace_session = None
+        terminal.workspace_session_watch = 0
         terminal.workspace_ready_source = 0
         terminal.workspace_exited = False
         terminal.workspace_pending = []
@@ -454,8 +467,6 @@ class ShellTabs:
             if not getattr(terminal, "workspace_closed", False):
                 GLib.idle_add(lambda: self.close(terminal, force=True, from_shell_exit=True))
 
-        terminal.connect("child-exited", exited)
-
         def ready():
             terminal.workspace_ready_source = 0
             if not terminal.workspace_spawned or terminal.workspace_exited or terminal.workspace_ready:
@@ -473,45 +484,88 @@ class ShellTabs:
 
         terminal.connect("contents-changed", output_changed)
 
-        def spawned(_terminal, pid, error, _data):
-            record[1] = max(0, pid)
-            if error:
-                terminal.workspace_exited = True
-                self.window.failure(error)
-            else:
-                terminal.workspace_spawned = True
-                GLib.timeout_add(600, lambda: False if terminal.workspace_ready_source else ready())
-        terminal.spawn_async(Vte.PtyFlags.DEFAULT, str(folder), argv, None,
-            GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, spawned, None)
+        def session_changed(_fd, _condition):
+            control = terminal.workspace_session
+            if not terminal.workspace_spawned:
+                try:
+                    pid, fd = session.receive_terminal(control)
+                    terminal.set_pty(Vte.Pty.new_foreign_sync(fd))
+                except (OSError, GLib.Error) as error:
+                    self.window.failure(error)
+                else:
+                    record[1] = pid
+                    terminal.workspace_spawned = True
+                    GLib.timeout_add(600, lambda: False if terminal.workspace_ready_source else ready())
+                    return GLib.SOURCE_CONTINUE
+            terminal.workspace_session_watch = 0
+            exited()
+            return GLib.SOURCE_REMOVE
+
+        env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor")
+        env["VTE_VERSION"] = str(Vte.get_major_version() * 10000
+                                 + Vte.get_minor_version() * 100 + Vte.get_micro_version())
+        try:
+            _address, control, process = session.start(folder, argv, env=env)
+        except OSError as error:
+            terminal.workspace_exited = True
+            self.window.failure(error)
+        else:
+            terminal.workspace_session = control
+            terminal.workspace_session_watch = GLib.io_add_watch(
+                control.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
+                session_changed)
+
+            def reap(_pid, status):
+                process.returncode = os.waitstatus_to_exitcode(status)
+
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, process.pid, reap)
         if reveal:
             self.select(index)
         else:
             self.window.refresh_mode_buttons()
         return terminal
 
-    def close(self, terminal, force=False, from_shell_exit=False):
+    def release_session(self, terminal, *, detach=False):
+        control = terminal.workspace_session
+        if control is None:
+            return False
+        if terminal.get_pty() is not None:
+            try:
+                # VTE 0.84 can crash when its public set_pty() is passed None.
+                terminal.set_pty(Vte.Pty.new_sync(Vte.PtyFlags.DEFAULT))
+            except GLib.Error as error:
+                if detach:
+                    self.window.failure(error)
+                    return False
+        if terminal.workspace_session_watch:
+            GLib.source_remove(terminal.workspace_session_watch)
+            terminal.workspace_session_watch = 0
+        terminal.workspace_session = None
+        try:
+            if detach:
+                control.send(b"detach")
+        except OSError as error:
+            self.window.failure(error)
+            return False
+        finally:
+            control.close()
+        return True
+
+    def close(self, terminal, force=False, from_shell_exit=False, detach=False):
         index = next((i for i, (candidate, _pid) in enumerate(self.terminals)
                       if candidate is terminal), None)
         if index is None:
             return
         inspector = terminal.workspace_inspector
-        pid = self.terminals[index][1]
-        if pid and not force:
-            def end_process():
-                try:
-                    os.kill(pid, signal.SIGHUP)
-                except ProcessLookupError:
-                    pass
-                self.close(terminal, force=True)
-
-            def approved():
-                if inspector is None or inspector.can_leave(end_process, wait_for_save=True):
-                    end_process()
-
-            confirm(self.window, "Close this terminal tab and end its process?", None, approved)
+        if terminal.workspace_session is not None and not force:
+            confirm(self.window, "Close this terminal tab and end its process?", None,
+                    lambda: self.close(terminal, force=True))
             return
         if inspector is not None and not inspector.can_leave(
-                lambda: self.close(terminal, force, from_shell_exit), wait_for_save=True):
+                lambda: self.close(terminal, force, from_shell_exit, detach), wait_for_save=True):
+            return
+        released = self.release_session(terminal, detach=detach)
+        if detach and not released and terminal.workspace_session is not None:
             return
         terminal.workspace_closed = True
         was_active = terminal is self.current

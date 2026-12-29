@@ -4,6 +4,16 @@ set -euo pipefail
 workspace_source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 export PYTHONPATH="$workspace_source${PYTHONPATH:+:$PYTHONPATH}"
 
+session_arguments=("$@")
+if [[ "${session_arguments[0]:-}" == --toggle ]]; then
+    session_arguments=("${session_arguments[@]:1}")
+fi
+case "${session_arguments[0]:-}" in
+    --list|--attach)
+        exec python3 -m workspace.session "${session_arguments[0]#--}" "${session_arguments[@]:1}"
+        ;;
+esac
+
 for argument in "$@"; do
     if [[ "$argument" == --safe-mode ]]; then
         exec python3 -m workspace --maximized "$@"

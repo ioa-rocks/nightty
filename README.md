@@ -102,8 +102,11 @@ enforced by Second Brain. Metadata cannot supply executable commands or credenti
 ## Run
 
 Uses the system Python and installed PyGObject, GTK 4, VTE 3.91 and GdkPixbuf.
-The VTE 3.91 introspection namespace is the GTK 4 binding. No Python environment
-or dependency download is required on the development host. BIV also uses GTK 4;
+The VTE 3.91 introspection namespace is the GTK 4 binding. On Debian and Ubuntu,
+it is supplied by `gir1.2-vte-3.91`. The launcher also accepts a matching user
+copy of `Vte-3.91.typelib` in
+`${XDG_DATA_HOME:-$HOME/.local/share}/nightty/girepository-1.0` when the system
+binding is missing. BIV also uses GTK 4;
 its viewing logic and service interfaces are future reuse candidates, not
 embedded by this slice.
 PDF previews use `pdftocairo` when it is installed; other file views continue
@@ -283,6 +286,13 @@ search again; Escape or Close returns to the original folder. This search finds
 - Ctrl+PageUp / Ctrl+PageDown: move between workspace tabs; Ctrl+Shift+T: new
   shell tab. Right-click a tab and choose **Move Left** or **Move Right** to
   change its position. All tabs have the same shell controls.
+- **Detach for SSH…** in the tab menu keeps the shell and its programs running.
+  SSH into the same machine as the same user. Run `nightty --attach` to resume
+  the only detached session. If there are several, use `nightty --list` to
+  see their IDs, foreground programs and directories, then run
+  `nightty --attach ID`. The same flags work with `./run.sh`.
+  Normal tab close ends the session. Disconnecting an SSH attachment leaves
+  the session running, and exiting its shell ends it.
 - The current Shell, Commander or Project mode appears as a dropdown in the top
   bar. The dropdown is disabled while a foreground program owns the current
   tab's terminal and becomes available when the shell takes it back. Each pane
@@ -351,6 +361,18 @@ search again; Escape or Close returns to the original folder. This search finds
   the global GNOME shortcut.
   Ctrl+Q quits Nightty.
 
+To start a detachable session directly on a server, copy `workspace/session.py`
+to the server and run `python3 session.py new` in SSH. To launch a specific
+program, use `python3 session.py new -- command arg`. Find and resume sessions
+with `python3 session.py list` and `python3 session.py attach [ID]`. The helper
+needs Python 3.11 or newer and a Linux PTY.
+
+An attachment carries live terminal input and output. The helper asks foreground
+apps to redraw on attach. Previous screen contents and scrollback stay in the
+original terminal, and output produced while detached is discarded. For
+Ctrl+Enter, the attaching terminal must send a newline or a sequence the
+foreground app recognizes. Nightty sends a newline, including through SSH.
+
 ## Code layout
 
 `workspace/` is the package; `python3 -m workspace` runs `cli.py`.
@@ -365,6 +387,7 @@ search again; Escape or Close returns to the original folder. This search finds
   selection sync with the file list, keyboard navigation and lazy thumbnails.
 - `shells.py` — `ShellTabs`: the terminal records, notebook and header tab
   buttons, per-tab browser state, spawning, closing and terminal shortcuts.
+- `session.py` — the standalone PTY owner and attach client used by shell tabs.
 - `transfers.py` — `FileOperations`: copy, move, delete and create-directory
   dialogs, background jobs, conflicts and the ⇄ header button.
 - `agent_panel.py` — `AgentPanel`, the Agents tab; `agents.py` is the
