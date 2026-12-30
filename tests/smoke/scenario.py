@@ -199,7 +199,9 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     step["number"] = 56
                     return True
                 if capture_only and step["number"] == 56:
-                    if window.command_entry.has_css_class("command-no-action"):
+                    terminal = window.shells.current
+                    if (window.command_entry.has_css_class("command-no-action")
+                            or not terminal.workspace_ready or window.shells.has_foreground_program(terminal)):
                         return True
                     left = window.panes[0]
                     for keyval in (Gdk.KEY_KP_Up, Gdk.KEY_Down, Gdk.KEY_KP_Down):
@@ -211,6 +213,13 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert (window.active is left and window.command_entry.get_text() == "x"
                             and (focus is window.command_entry
                                  or focus.get_ancestor(Gtk.Entry) is window.command_entry))
+                    shell_toggle = argparse.Namespace(keyval=Gdk.KEY_o,
+                                                      state=Gdk.ModifierType.CONTROL_MASK)
+                    assert window.key(window, shell_toggle) and window.mode == "console"
+                    for value in ("x", "\x7f"):
+                        terminal.emit("commit", value, 1)
+                        terminal.feed_child(value.encode())
+                    assert window.shells.terminal_shortcut(terminal, shell_toggle) and window.mode == "files"
                     left.navigate(child / "assets")
                     step["number"] = 57
                     return True

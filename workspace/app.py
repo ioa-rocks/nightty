@@ -1488,7 +1488,7 @@ class Window(Gtk.ApplicationWindow):
             self.command_entry.set_text(command)
             self.status.set_text("Shell is busy; wait for the prompt or use its terminal view.")
             return
-        if terminal.workspace_prompt_input:
+        if terminal.workspace_prompt_length != 0:
             self.command_entry.set_text(command)
             self.status.set_text("Ctrl+O to finish the shell line or clear it with Ctrl+C.")
             return

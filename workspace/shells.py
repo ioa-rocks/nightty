@@ -225,7 +225,7 @@ class ShellTabs:
         pending = terminal.workspace_pending
         folder = pending[0][1] if pending else terminal.workspace_requested_folder
         if (folder is None or not terminal.workspace_ready or terminal.workspace_exited
-                or terminal.workspace_prompt_input):
+                or terminal.workspace_prompt_length != 0):
             return
         actual = self.update_cwd(terminal)
         if actual is None:
@@ -328,17 +328,22 @@ class ShellTabs:
         # VTE sends focus reports through the same signal as keyboard input.
         if value in ("\x1b[I", "\x1b[O") or self.has_foreground_program(terminal):
             return
+        length = terminal.workspace_prompt_length
         if value.endswith(("\r", "\n", "\x03")):
-            terminal.workspace_prompt_input = False
-            terminal.workspace_prompt_at_end = True
+            terminal.workspace_prompt_length = 0
             terminal.workspace_ready = False
-        elif value == "\x15" and terminal.workspace_prompt_at_end:
-            # Readline's Ctrl+U erases back to the beginning of the line.
-            terminal.workspace_prompt_input = False
+        elif length is None:
+            return
+        elif value == "\x15":
+            terminal.workspace_prompt_length = 0
+        elif value in ("\x08", "\x7f"):
+            terminal.workspace_prompt_length = max(0, length - 1)
+        elif value.isprintable():
+            # Count bytes so Backspace cannot undercount text in a byte-oriented shell.
+            terminal.workspace_prompt_length = length + len(value.encode("utf-8"))
         else:
-            terminal.workspace_prompt_input = True
-            if not value.isprintable() and value not in ("\x08", "\x7f"):
-                terminal.workspace_prompt_at_end = False
+            # History, cursor movement and other edits can change the line in ways we cannot track.
+            terminal.workspace_prompt_length = None
 
     def has_foreground_program(self, terminal):
         return self.foreground_job_group(terminal) is not None
@@ -407,8 +412,7 @@ class ShellTabs:
         connect_key(terminal, self.terminal_shortcut, capture=True)
         terminal.connect("commit", self.terminal_input)
         terminal.workspace_ready = False
-        terminal.workspace_prompt_input = False
-        terminal.workspace_prompt_at_end = True
+        terminal.workspace_prompt_length = 0
         terminal.workspace_spawned = False
         terminal.workspace_session = None
         terminal.workspace_session_watch = 0
