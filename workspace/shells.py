@@ -164,6 +164,14 @@ class ShellTabs:
             item.set_sensitive(0 <= terminal.workspace_page_index + direction < len(self.terminals))
             content.append(item)
 
+        if terminal.workspace_mode == "console" and self.has_foreground_program(terminal):
+            def show_commander():
+                menu.popdown()
+                self.select(terminal.workspace_page_index)
+                self.window.set_mode("files", allow_busy_shell=True)
+
+            content.append(button("Show Commander", show_commander))
+
         def detach_for_ssh():
             menu.popdown()
             confirm(self.window, "Detach this tab for SSH?",
@@ -333,14 +341,16 @@ class ShellTabs:
                 terminal.workspace_prompt_at_end = False
 
     def has_foreground_program(self, terminal):
+        # The PTY process group determines ownership independently of browser command results.
         record = next((record for record in self.terminals if record[0] is terminal), None)
         if record is None or not record[1]:
             return False
-        if terminal.workspace_command_completion is not None:
-            return True
         try:
             pty = terminal.get_pty()
-            return pty is not None and os.tcgetpgrp(pty.get_fd()) != os.getpgid(record[1])
+            if pty is None:
+                return False
+            foreground = os.tcgetpgrp(pty.get_fd())
+            return foreground > 0 and foreground != os.getpgid(record[1])
         except OSError:
             return False
 

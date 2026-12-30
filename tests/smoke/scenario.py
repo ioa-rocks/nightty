@@ -1819,6 +1819,15 @@ def run_smoke(args, controls_only=False, capture_only=False):
                         argparse.Namespace(keyval=Gdk.KEY_p, state=Gdk.ModifierType.CONTROL_MASK))
                     assert window.mode == "console"
                     checks.append("Ctrl+O and Ctrl+P reach foreground terminal programs")
+                    event = argparse.Namespace(button=Gdk.BUTTON_SECONDARY, x=0, y=0)
+                    assert window.shells.tab_menu(shell, shell.workspace_tab_group, event)
+                    items = window.shells.tab_popover.get_child().get_children()
+                    next(item for item in items if item.get_label() == "Show Commander").emit("clicked")
+                    assert window.mode == "files" and window.shells.current is shell
+                    assert window.shells.has_foreground_program(shell)
+                    window.set_mode("project")
+                    window.set_mode("console")
+                    checks.append("the tab menu opens Commander during a foreground job")
                     step["number"] = 25
                 elif number == 25:
                     shell = window.shells.terminals[0][0]
@@ -1909,6 +1918,24 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.mode == "files" and window.active is right
                     assert right.path == output and left.path == step["left_before_cdd"]
                     checks.append("Commander cdd returns automatically and changes only its originating pane")
+                    # Suppress the next printf so the shell returns without a completion signal.
+                    step["short_tab"].feed_child(b"cdd() { printf() { unset -f printf; }; }\n")
+                    step["number"] = 72
+                elif number == 72:
+                    window.command_entry.set_text("cdd")
+                    window.command_entry.emit("activate")
+                    assert window.mode == "console"
+                    step["number"] = 73
+                elif number == 73:
+                    short_tab = step["short_tab"]
+                    if not short_tab.workspace_ready:
+                        return True
+                    assert short_tab.workspace_command_completion is not None
+                    assert window.workspace_button.get_sensitive()
+                    assert window.shells.terminal_shortcut(short_tab,
+                        argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
+                    assert window.mode == "files"
+                    checks.append("a missing cdd completion signal leaves Commander accessible")
                     step["number"] = 66
                 elif number == 66:
                     folder = root / "shell-refresh"

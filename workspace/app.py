@@ -981,14 +981,15 @@ class Window(Gtk.ApplicationWindow):
         terminal = self.shells.current
         return getattr(terminal, "workspace_project_return_mode", self.project_return_mode)
 
-    def set_mode(self, mode, *, preserve_project_return=False):
+    def set_mode(self, mode, *, preserve_project_return=False, allow_busy_shell=False):
         if mode not in {"files", "project", "console", "gallery", "inspect"}:
             mode = "files"
         previous_mode = self.mode
         terminal = self.shells.current
         inspector = self.inspector
         return_mode = previous_mode
-        if (previous_mode == "console" and mode != "console" and not self.shells.restoring
+        if (previous_mode == "console" and mode != "console"
+                and not (self.shells.restoring or allow_busy_shell)
                 and self.shells.has_foreground_program(terminal)):
             return
         if (previous_mode == "inspect" and mode != "inspect" and inspector is not None
