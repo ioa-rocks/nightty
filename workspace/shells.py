@@ -341,18 +341,36 @@ class ShellTabs:
                 terminal.workspace_prompt_at_end = False
 
     def has_foreground_program(self, terminal):
+        return self.foreground_job_group(terminal) is not None
+
+    def foreground_job_group(self, terminal):
         # The PTY process group determines ownership independently of browser command results.
         record = next((record for record in self.terminals if record[0] is terminal), None)
         if record is None or not record[1]:
-            return False
+            return None
         try:
             pty = terminal.get_pty()
             if pty is None:
-                return False
+                return None
             foreground = os.tcgetpgrp(pty.get_fd())
-            return foreground > 0 and foreground != os.getpgid(record[1])
+            if foreground > 0 and foreground != os.getpgid(record[1]):
+                return foreground
+        except OSError:
+            pass
+        return None
+
+    def has_nested_bash(self, terminal):
+        foreground = self.foreground_job_group(terminal)
+        if foreground is None:
+            return False
+        try:
+            args = Path(f"/proc/{foreground}/cmdline").read_bytes().removesuffix(b"\0").split(b"\0")
         except OSError:
             return False
+        if os.path.basename(args[0]).lstrip(b"-") != b"bash":
+            return False
+        return all(arg in {b"--login", b"--noprofile", b"--norc"} or re.fullmatch(rb"-[il]+", arg)
+                   for arg in args[1:])
 
     def new(self, command=None, reveal=True):
         terminal = Vte.Terminal()

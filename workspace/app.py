@@ -427,6 +427,11 @@ class Window(Gtk.ApplicationWindow):
             control.set_label(tab_label)
             control.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         tooltip = f"{title}\n{folder}" if title and title != str(folder) else str(folder)
+        if self.shells.has_nested_bash(terminal):
+            control.add_css_class("top-tab-nested-bash")
+            tooltip += "\nNested Bash has terminal control"
+        else:
+            control.remove_css_class("top-tab-nested-bash")
         if control.get_tooltip_text() != tooltip:
             control.set_tooltip_text(tooltip)
 

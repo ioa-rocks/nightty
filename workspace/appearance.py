@@ -31,6 +31,14 @@ headerbar button.suggested-action { background:$accent; color:$header_text; }
 headerbar button.suggested-action label { color:$header_text; }
 headerbar button.top-tab { padding:5px 11px; border-bottom:2px solid transparent; }
 headerbar button.top-tab-active { background:$surface; color:$foreground; border-bottom-color:$accent; }
+headerbar button.top-tab-nested-bash {
+    background-image:radial-gradient(circle, #ffad56 3px, transparent 3.5px);
+    background-size:20px 8px; background-position:left center; background-repeat:no-repeat;
+    padding-left:21px;
+}
+headerbar button.top-tab-nested-bash:dir(rtl) {
+    background-position:right center; padding-left:11px; padding-right:21px;
+}
 .top-tab-group + .top-tab-group {
     padding-left:1px; background-image:linear-gradient(@pane_rule, @pane_rule);
     background-size:1px 50%; background-position:left center; background-repeat:no-repeat;
