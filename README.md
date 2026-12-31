@@ -85,8 +85,8 @@ optional agent backend. The existing browser AgentConsole remains independent.
   While a foreground program owns the terminal, Commander stays unavailable
   and Ctrl+O goes to that program, including through SSH. Background jobs
   leave the shell available at its prompt.
-  Typing `exit` in the final shell tab quits Nightty. Hiding the window
-  preserves terminal processes. Ctrl+click opens
+  Closing the last tab or typing `exit` in the final shell asks Nightty to quit.
+  Hiding the window preserves terminal processes. Ctrl+click opens
   terminal URLs and simple file paths with the desktop's default application.
 - Native access to existing Second Brain agent profiles and sessions. Only an
   explicit Send starts inference. No folder text is silently sent to an agent.
@@ -365,7 +365,12 @@ search again; Escape or Close returns to the original folder. This search finds
 - ⇄ in the top bar: file operation progress and cancellation
 - Super+F12 shows or raises Nightty, or hides it when focused, when configured as
   the global GNOME shortcut.
-  Ctrl+Q quits Nightty.
+- Closing the window, Alt+F4 and Ctrl+Q quit Nightty immediately when idle.
+  If transfers or commands are running, or there are unsaved edits, **Cancel**
+  (also Escape) keeps the window open. **Move to Background** hides Nightty
+  and keeps work running. Open Nightty again to return to the same session.
+  **Close Anyway** ends terminal sessions, cancels unfinished file operations
+  and discards unsaved edits. Completed file changes are kept.
 
 To start a detachable session directly on a server, copy `workspace/session.py`
 to the server and run `python3 session.py new` in SSH. To launch a specific
@@ -418,6 +423,8 @@ the native scenario described under Verification.
 `python3 -m unittest discover -s tests -v` verifies metadata inheritance,
 navigation state, copy and move cancellation/no-clobber, deletion abort and
 symlink handling, live and indexed filename search, and the loopback-only agent client.
+`python3 -m tests.smoke.close` checks the native close dialog with an idle shell,
+a running command and a transfer waiting for an overwrite decision.
 `python3 -m tests.smoke --state /tmp/workspace-smoke-state`, run from the
 repository root,
 uses disposable files and fake agents, exercises native navigation, preview,

@@ -167,7 +167,8 @@ def dialog_button(widget):
     return widget
 
 
-def yes_no_dialog(parent, text, secondary=None):
+def choice_dialog(parent, text, secondary, choices, *, default=0):
+    """Show (label, callback) actions. Escape and window close select the first."""
     dialog = Gtk.Window(transient_for=parent, modal=True)
     dialog.set_decorated(False)
     dialog.set_resizable(False)
@@ -197,49 +198,45 @@ def yes_no_dialog(parent, text, secondary=None):
 
     actions = Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
     actions.add_css_class("mc-dialog-actions")
-    no = Gtk.Button(label="_No", use_underline=True)
-    yes = Gtk.Button(label="_Yes", use_underline=True)
-    for choice in (yes, no):
-        dialog_button(choice)
-    actions.append(no)
-    actions.append(yes)
     content.append(actions)
-    dialog.set_default_widget(yes)
-    return dialog, yes, no
-
-
-def confirm(parent, text, secondary, on_yes, on_no=None):
-    dialog, yes, no = yes_no_dialog(parent, text, secondary)
     answered = False
 
-    def answer(approved):
+    def answer(callback):
         nonlocal answered
         if answered:
             return
         answered = True
         dialog.destroy()
-        if approved:
-            on_yes()
-        elif on_no is not None:
-            on_no()
+        if callback is not None:
+            callback()
 
-    yes.connect("clicked", lambda *_: answer(True))
-    no.connect("clicked", lambda *_: answer(False))
-    dialog.connect("close-request", lambda *_: (answer(False), True)[1])
+    buttons = []
+    for title, callback in choices:
+        choice = dialog_button(Gtk.Button(label=title, use_underline=True))
+        choice.connect("clicked", lambda _, action=callback: answer(action))
+        actions.append(choice)
+        buttons.append(choice)
+    dialog.set_default_widget(buttons[default])
+    dialog.connect("close-request", lambda *_: (answer(choices[0][1]), True)[1])
 
     def dialog_key(_widget, event):
         if event.keyval == Gdk.KEY_Escape:
-            answer(False)
+            answer(choices[0][1])
             return True
         if event.keyval in {Gdk.KEY_Return, Gdk.KEY_KP_Enter}:
-            answer(dialog.get_focus() is not no)
+            focus = dialog.get_focus()
+            (focus if focus in buttons else buttons[default]).emit("clicked")
             return True
         return False
 
     connect_key(dialog, dialog_key, capture=True)
     dialog.present()
-    yes.grab_focus()
+    buttons[default].grab_focus()
     return dialog
+
+
+def confirm(parent, text, secondary, on_yes, on_no=None):
+    return choice_dialog(parent, text, secondary, [("_No", on_no), ("_Yes", on_yes)], default=1)
 
 
 def scrolled(widget):

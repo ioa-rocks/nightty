@@ -28,7 +28,7 @@ from .previews import format_size, read_preview
 from .search import SearchCancelled, find_names
 from .shells import ShellTabs
 from .transfers import FileOperations
-from .widgets import (Box, button, confirm, connect_key, dialog_button,
+from .widgets import (Box, button, choice_dialog, connect_key, dialog_button,
                       label, on_resize, scrolled, text_has_focus, textview,
                       widget_children)
 
@@ -82,7 +82,8 @@ class Window(Gtk.ApplicationWindow):
                               900 if getattr(args, "smoke", False) else 500)
         if getattr(args, "maximized", False) and not getattr(args, "smoke", False):
             self.maximize()
-        self.connect("close-request", self.hide_window)
+        self.quit_dialog = None
+        self.connect("close-request", self.close_requested)
         connect_key(self, self.key, capture=True)
         self.gallery_key_capture = Gtk.EventControllerKey.new()
         self.add_controller(self.gallery_key_capture)
@@ -1592,29 +1593,49 @@ class Window(Gtk.ApplicationWindow):
             return False
         return True
 
-    def hide_window(self, *_):
-        self.hide()
+    def close_requested(self, _window):
+        self.quit()
+        # Keep GTK from destroying the window while a decision is pending.
         return True
 
-    def quit(self, confirmed=False, on_cancel=None):
+    def keep_running(self, background=False):
+        self.quit_dialog = None
+        # The last shell may have exited while a transfer was running.
+        if not self.shells.terminals:
+            self.shells.new()
+        if background:
+            self.hide()
+
+    def quit(self, confirmed=False):
+        if self.quit_dialog is not None and not confirmed:
+            self.quit_dialog.present()
+            return False
+        self.quit_dialog = None
         inspectors = [terminal.workspace_inspector for terminal, _pid in self.shells.terminals
                       if terminal.workspace_inspector is not None]
         if any(inspector.saving for inspector in inspectors):
             return False
         unsaved = [inspector.path.name for inspector in inspectors if inspector.dirty]
-        active_terminals = any(terminal.workspace_session is not None for terminal, _pid in self.shells.terminals)
-        active_jobs = bool(self.operations.running())
-        if (active_terminals or active_jobs or unsaved) and not confirmed:
-            question = ("Quit Nightty and close its terminals?" if active_terminals
-                        else "Quit Nightty and cancel unfinished file operations?" if active_jobs
-                        else "Quit Nightty?")
-            detail = ("Hiding keeps everything running. Quitting closes embedded terminals and cancels "
-                      "unfinished file operations. Completed changes are kept.")
+        jobs = self.operations.running()
+        commands = not confirmed and not jobs and self.shells.has_running_commands()
+        if not confirmed and (jobs or unsaved or commands):
+            if jobs:
+                subject = "File operations" if any(job.operation == "delete" for job in jobs) else "Transfers"
+                question = f"{subject} are running"
+                detail = ("Move to Background hides Nightty and keeps work running. "
+                          f"Close Anyway cancels unfinished {subject.lower()} and closes all terminals. "
+                          "Completed changes are kept.")
+            else:
+                question = "Commands are running" if commands else "Close Nightty?"
+                detail = "Move to Background keeps your session open. Close Anyway ends all terminal sessions."
             if len(unsaved) == 1:
                 detail += f" Unsaved changes to {unsaved[0]} will be discarded."
             elif unsaved:
                 detail += f" Unsaved changes in {len(unsaved)} tabs will be discarded."
-            confirm(self, question, detail, lambda: self.quit(confirmed=True), on_cancel)
+            choices = [("_Cancel", self.keep_running),
+                       ("Move to _Background", lambda: self.keep_running(background=True)),
+                       ("Close _Anyway", lambda: self.quit(confirmed=True))]
+            self.quit_dialog = choice_dialog(self, question, detail, choices)
             return False
         for terminal, _pid in self.shells.terminals:
             self.shells.release_session(terminal)

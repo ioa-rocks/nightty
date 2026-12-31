@@ -348,6 +348,21 @@ class ShellTabs:
     def has_foreground_program(self, terminal):
         return self.foreground_job_group(terminal) is not None
 
+    def has_running_commands(self):
+        for terminal, pid in self.terminals:
+            if not pid or terminal.workspace_exited:
+                continue
+            if self.has_foreground_program(terminal):
+                return True
+            # A shell at its prompt can still own background or stopped jobs.
+            try:
+                if Path(f"/proc/{pid}/task/{pid}/children").read_bytes().strip():
+                    return True
+            except OSError:
+                # Preserve the confirmation when we cannot check the shell.
+                return True
+        return False
+
     def foreground_job_group(self, terminal):
         # The PTY process group determines ownership independently of browser command results.
         record = next((record for record in self.terminals if record[0] is terminal), None)
@@ -588,6 +603,9 @@ class ShellTabs:
                       if candidate is terminal), None)
         if index is None:
             return
+        if len(self.terminals) == 1 and not force and not detach:
+            self.window.quit()
+            return
         inspector = terminal.workspace_inspector
         if terminal.workspace_session is not None and not force:
             confirm(self.window, "Close this terminal tab and end its process?", None,
@@ -614,7 +632,7 @@ class ShellTabs:
             self.current = None
         if not self.terminals:
             if from_shell_exit:
-                self.window.quit(on_cancel=self.new)
+                self.window.quit()
                 return
             self.new()
         elif was_active:
