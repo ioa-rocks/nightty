@@ -1969,10 +1969,31 @@ def run_smoke(args, controls_only=False, capture_only=False):
                 elif number == 66:
                     folder = root / "shell-refresh"
                     folder.mkdir()
+                    script = folder / "it's $HOME.sh"
+                    step["script"] = script
+                    script.write_text("#!/bin/sh\npwd > script-cwd\n")
+                    script.chmod(0o755)
                     for pane in window.panes:
                         pane.navigate(folder)
                     step["number"] = 67
                 elif number == 67:
+                    pane = window.active
+                    row = next((i for i, item in enumerate(pane.store) if item[3] == str(step["script"])), None)
+                    if row is None or not pane.entries_ready():
+                        return True
+                    pane.open(pane.view, Gtk.TreePath.new_from_indices([row]))
+                    step["number"] = 74
+                elif number == 74:
+                    folder = root / "shell-refresh"
+                    marker = folder / "script-cwd"
+                    if not marker.exists() or not step["short_tab"].workspace_ready:
+                        return True
+                    assert window.mode == "console" and window.shells.current is step["short_tab"]
+                    assert marker.read_text().strip() == str(folder)
+                    checks.append("Enter runs a quoted shell script in its own folder in the current tab")
+                    window.toggle_shell_output()
+                    step["number"] = 75
+                elif number == 75:
                     if not all(pane.entries_ready() for pane in window.panes):
                         return True
                     window.command_entry.set_text("> newfile.txt")

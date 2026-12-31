@@ -22,7 +22,7 @@ from .agents import Agents
 from .appearance import load_appearance, stylesheet
 from .archives import archive_format
 from .inspector import Inspector
-from .model import context_for
+from .model import context_for, is_executable_shell_script
 from .pane import Pane
 from .previews import format_size, read_preview
 from .search import SearchCancelled, find_names
@@ -1227,6 +1227,28 @@ class Window(Gtk.ApplicationWindow):
                 and not self.active.selected_paths()):
             return
         path = Path(path or (self.inspector.path if self.mode == "inspect" else self.selection or self.active.path))
+        if self.mode not in {"files", "gallery"} or self.active.archive is not None:
+            self.open_default_application(path)
+            return
+        pane, terminal = self.active, self.shells.current
+        generation = pane.generation
+
+        def checked(executable):
+            if not executable:
+                self.open_default_application(path)
+                return
+            if (self.shells.current is not terminal or self.active is not pane
+                    or pane.generation != generation or self.mode not in {"files", "gallery"}):
+                return
+            # The command is typed into a PTY, where control characters act as keystrokes.
+            if any(ord(char) < 32 or ord(char) == 127 for char in str(path)):
+                self.status.set_text("Cannot run a script with control characters in its path.")
+                return
+            self.run_browser_command(shlex.quote(f"./{path.name}"), path.parent)
+
+        self.async_call(lambda: is_executable_shell_script(path), checked)
+
+    def open_default_application(self, path):
         try:
             Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
         except GLib.Error as exc:
@@ -1503,16 +1525,17 @@ class Window(Gtk.ApplicationWindow):
         self.command_entry.set_text("")
         if self.change_directory_from_command(command):
             return
-        directory = self.active.local_folder
+        if not self.run_browser_command(command, self.active.local_folder):
+            self.command_entry.set_text(command)
+
+    def run_browser_command(self, command, directory):
         terminal = self.shell_for_commands()
         if self.shells.has_foreground_program(terminal):
-            self.command_entry.set_text(command)
             self.status.set_text("Shell is busy; wait for the prompt or use its terminal view.")
-            return
+            return False
         if terminal.workspace_prompt_length != 0:
-            self.command_entry.set_text(command)
             self.status.set_text("Ctrl+O to finish the shell line or clear it with Ctrl+C.")
-            return
+            return False
         on_success = None
         if command == "cdd":
             index, source, return_mode = self.active.index, self.active.path, self.mode
@@ -1524,6 +1547,7 @@ class Window(Gtk.ApplicationWindow):
         self.set_mode("console")
         self.shells.notebook.set_current_page(terminal.workspace_page_index)
         terminal.grab_focus()
+        return True
 
     def shell_for_commands(self):
         terminal = self.shells.current

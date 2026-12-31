@@ -206,6 +206,13 @@ Second Brain work.
 
 ## File operations
 
+In Commander and Gallery, press Enter or double-click an executable shell
+script to run it in the current tab's shell, with the script's folder as the
+working directory. Nightty recognizes shell interpreter lines such as
+`#!/bin/sh` and `#!/usr/bin/env bash`, including in files without an extension.
+Executable `.sh` files also work without an interpreter line. Use F3 to read
+a script or F4 to edit it without running it.
+
 In Commander's Files view, press Enter or double-click a ZIP or tar archive to
 browse it in the pane. Supported tar compression formats are gzip, bzip2 and xz.
 Open subfolders as usual. At the archive root, `..` or Alt+Up returns to the
@@ -353,8 +360,9 @@ search again; Escape or Close returns to the original folder. This search finds
 - Alt+F7 / Ctrl+Shift+F or the pane magnifier: search the current tree live or
   search indexed filenames everywhere through plocate
 - Tab / Shift+Tab: switch browser panes and keep keyboard focus in the selected
-  pane; Enter: enter a directory or archive, or open a file with GNOME's
-  default application; F3: embedded preview; Home / End: first / last item
+  pane; Enter: enter a directory or archive, run an executable shell script,
+  or open another file with GNOME's default application; F3: embedded preview;
+  Home / End: first / last item
 - Insert / Ctrl+T: mark or unmark the cursor file and move down;
   Shift+Up / Shift+Down: mark or unmark and move that way; right-click: toggle
   a mark without moving. F5 copies and F6 moves marked files, or the cursor file.

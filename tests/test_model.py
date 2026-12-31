@@ -11,7 +11,8 @@ from unittest import mock
 
 from workspace.agents import Agents
 from workspace.appearance import load_appearance, prompt_markup
-from workspace.model import Deletion, State, Transfer, context_for, directory_entries, sort_directory_rows
+from workspace.model import (Deletion, State, Transfer, context_for, directory_entries,
+                             is_executable_shell_script, sort_directory_rows)
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -442,6 +443,26 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(entries["link"][2])
         self.assertTrue(entries["run.sh"][4])
         self.assertFalse(entries["a.txt"][4])
+
+    def test_only_executable_shell_scripts_run_on_activation(self):
+        for name, content, expected in (
+                ("run.sh", b"echo ok\n", True),
+                ("configure", b"#!/bin/sh -e\n", True),
+                ("build", b"#!/usr/bin/env bash\n", True),
+                ("deploy", b"#!/usr/bin/env -S zsh -e\n", True),
+                ("other.sh", b"#!/usr/bin/python3\n", False),
+                ("notes.txt", b"echo ok\n", False),
+                ("binary.sh", b"\x7fELF\0", False)):
+            with self.subTest(name=name):
+                path = self.root / name
+                path.write_bytes(content)
+                path.chmod(0o644)
+                self.assertFalse(is_executable_shell_script(path))
+                path.chmod(0o755)
+                self.assertEqual(is_executable_shell_script(path), expected)
+        folder = self.root / "folder.sh"
+        folder.mkdir()
+        self.assertFalse(is_executable_shell_script(folder))
 
     def test_panel_sort_keeps_directories_first_and_unknown_creation_last(self):
         rows = [

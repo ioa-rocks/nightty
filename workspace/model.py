@@ -115,6 +115,30 @@ def context_for(path):
             "agent": agent, "work": work, "warnings": warnings}
 
 
+def is_executable_shell_script(path):
+    """Recognize runnable shell files, including scripts with no extension."""
+    if not path.is_file() or not os.access(path, os.X_OK):
+        return False
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(256)
+    except OSError:
+        return False
+    if b"\0" in header:
+        return False
+    if not header.startswith(b"#!"):
+        return path.suffix.lower() in {".sh", ".bash", ".dash", ".ksh", ".zsh"}
+
+    words = header[2:].partition(b"\n")[0].split()
+    if words and os.path.basename(words[0]) == b"env":
+        words = words[1:]
+        if words and words[0] == b"-S":
+            words = words[1:]
+    return bool(words) and os.path.basename(words[0]) in {
+        b"sh", b"bash", b"dash", b"ash", b"ksh", b"zsh", b"fish", b"csh", b"tcsh",
+    }
+
+
 def directory_entries(folder, hidden=False, on_batch=None, cancelled=None,
                       include_created=False):
     rows = []
