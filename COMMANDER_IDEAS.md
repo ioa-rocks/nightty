@@ -68,8 +68,8 @@ Compact layout now in use:
 
 ## Discoverability and keyboard path
 
-- Show the current workspace mode in the top bar as a compact **Shell ▾**,
-  **Commander ▾**, or **Project ▾** button. Its menu lists all three modes and
+- Show the current workspace mode in the top bar with a tinted icon button
+  and dropdown arrow. Its menu lists Shell, Commander and Project with
   their shortcuts. Terminal tabs remain separate from the mode selector.
 - The pane header controls provide visible mouse access. A pane-controls
   shortcut such as Ctrl+F1 for left or Ctrl+F2 for right could focus the

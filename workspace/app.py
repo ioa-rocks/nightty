@@ -33,6 +33,13 @@ from .widgets import (Box, button, confirm, connect_key, dialog_button,
                       widget_children)
 
 
+WORKSPACE_MODES = {
+    "console": ("Shell", "Ctrl+O", "utilities-terminal-symbolic"),
+    "files": ("Commander", "Ctrl+1", "view-dual-symbolic"),
+    "project": ("Project", "Ctrl+P", "folder-symbolic"),
+}
+
+
 class Window(Gtk.ApplicationWindow):
     @property
     def status(self):
@@ -94,12 +101,18 @@ class Window(Gtk.ApplicationWindow):
         self.tab_bar.pack_start(self.shells.tab_bar, False, False, 0)
         header.pack_start(self.tab_bar)
         header.pack_end(self.operations.button)
-        add_tab = button("+ Tab", self.shells.new)
+        add_tab = Gtk.Button.new_from_icon_name("tab-new-symbolic")
+        add_tab.connect("clicked", lambda *_: self.shells.new())
+        add_tab.update_property([Gtk.AccessibleProperty.LABEL], ["New shell tab"])
         add_tab.set_tooltip_text("New shell tab · Ctrl+Shift+T")
         header.pack_end(add_tab)
-        self.workspace_button = button("Shell ▾", self.show_workspace_menu)
+        mode_box = Gtk.Box(spacing=4)
+        self.workspace_icon = Gtk.Image(pixel_size=18)
+        mode_box.append(self.workspace_icon)
+        mode_box.append(Gtk.Image(icon_name="pan-down-symbolic", pixel_size=12))
+        self.workspace_button = Gtk.Button(child=mode_box, valign=Gtk.Align.CENTER)
+        self.workspace_button.connect("clicked", lambda *_: self.show_workspace_menu())
         self.workspace_button.add_css_class("workspace-mode")
-        self.workspace_button.set_tooltip_text("Switch between Shell, Commander, and Project")
         header.pack_end(self.workspace_button)
         self.set_titlebar(header)
 
@@ -364,11 +377,17 @@ class Window(Gtk.ApplicationWindow):
             self.selection = selected[0] if selected else None
         return False
 
+    @property
+    def workspace_mode(self):
+        return self.mode if self.mode in WORKSPACE_MODES else "files"
+
     def refresh_mode_buttons(self):
-        mode_label = {"console": "Shell ▾", "project": "Project ▾"}.get(
-            self.mode, "Commander ▾")
-        if self.workspace_button.get_label() != mode_label:
-            self.workspace_button.set_label(mode_label)
+        title, _, icon = WORKSPACE_MODES[self.workspace_mode]
+        if self.workspace_icon.get_icon_name() != icon:
+            self.workspace_icon.set_from_icon_name(icon)
+            tooltip = f"{title} · Switch workspace mode"
+            self.workspace_button.set_tooltip_text(tooltip)
+            self.workspace_button.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
         self.refresh_workspace_button()
         for terminal, _pid in self.shells.terminals:
             self.refresh_tab_label(terminal)
@@ -901,12 +920,8 @@ class Window(Gtk.ApplicationWindow):
         menu = Gtk.Popover()
         menu.nightty_items = []
         content = Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin=9)
-        current = ("console" if self.mode == "console" else
-                   "project" if self.mode == "project" else "files")
-        for mode, title, shortcut in (("console", "Shell", "Ctrl+O"),
-                                      ("files", "Commander", "Ctrl+1"),
-                                      ("project", "Project", "Ctrl+P")):
-            prefix = "●  " if mode == current else "    "
+        for mode, (title, shortcut, _) in WORKSPACE_MODES.items():
+            prefix = "●  " if mode == self.workspace_mode else "    "
             def choose(target=mode):
                 if not self.refresh_workspace_button():
                     return

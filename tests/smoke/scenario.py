@@ -105,6 +105,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                 window.stack.set_transition_type(Gtk.StackTransitionType.NONE)
                 if step["number"] == 0 and not step.get("startup_checked"):
                     assert window.mode == "console"
+                    assert window.workspace_icon.get_icon_name() == "utilities-terminal-symbolic"
+                    assert "Shell" in window.workspace_button.get_tooltip_text()
                     assert window.stack.get_visible_child_name() == "console"
                     assert not window.get_titlebar().get_title_widget().get_visible()
                     assert len(window.shells.terminals) == 1
@@ -128,6 +130,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.shells.terminal_shortcut(window.shells.terminals[0][0],
                         argparse.Namespace(keyval=Gdk.KEY_o, state=Gdk.ModifierType.CONTROL_MASK))
                     assert window.mode == "files"
+                    assert window.workspace_icon.get_icon_name() == "view-dual-symbolic"
+                    assert "Commander" in window.workspace_button.get_tooltip_text()
                     assert window.file_panes is not None and len(window.panes) == 2
                     assert window.gallery_flow is None
                     expected_first_width = max(120, (window.stack.get_width() // 2 - 40) // 2)
@@ -245,7 +249,12 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     return False
                 if controls_only and step["number"] == 0:
                     pane = window.panes[0]
-                    assert window.workspace_button.get_label() == "Commander ▾"
+                    add_tab = window.workspace_button.get_next_sibling()
+                    assert add_tab.get_icon_name() == "tab-new-symbolic"
+                    assert "Ctrl+Shift+T" in add_tab.get_tooltip_text()
+                    with patch.object(window.shells, "new") as new_tab:
+                        add_tab.emit("clicked")
+                        new_tab.assert_called_once_with()
                     assert pane.sort_button.get_label() == "n"
                     assert pane.view_button.get_icon_name() == "view-list-symbolic"
                     assert pane.sort_button.get_next_sibling() is pane.view_button
@@ -1221,6 +1230,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     checks.append("PDF first-page preview")
                     screenshot("inspect-pdf")
                     window.set_mode("project")
+                    assert window.workspace_icon.get_icon_name() == "folder-symbolic"
+                    assert "Project" in window.workspace_button.get_tooltip_text()
                     screenshot("project")
                     window.shells.new(command=[
                         "/bin/sh", "-c",

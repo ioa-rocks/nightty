@@ -26,7 +26,12 @@ window { background:$background; color:$foreground; font-size:${ui_px}px; }
 headerbar, headerbar:backdrop { background:$header; background-image:none; color:$header_text; border-bottom:1px solid $border; box-shadow:none; }
 headerbar button { background:transparent; color:$header_text; border:0; border-radius:0; padding:4px 9px; box-shadow:none; }
 headerbar windowcontrols > button { padding:4px 2px; }
-headerbar button.workspace-mode:disabled { color:$muted; }
+headerbar button.workspace-mode {
+    background:mix($header, $accent, 0.23); color:mix($accent, $header_text, 0.65);
+    border-radius:6px; padding:4px 8px;
+}
+headerbar button.workspace-mode:hover { background:mix($header, $accent, 0.38); color:$header_text; }
+headerbar button.workspace-mode:disabled { background:mix($header, $muted, 0.10); color:$muted; }
 headerbar button.suggested-action { background:$accent; color:$header_text; }
 headerbar button.suggested-action label { color:$header_text; }
 headerbar button.top-tab { padding:5px 11px; border-bottom:2px solid transparent; }

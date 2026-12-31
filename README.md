@@ -283,8 +283,9 @@ search again; Escape or Close returns to the original folder. This search finds
 
 ## Controls
 
-- Ctrl+PageUp / Ctrl+PageDown: move between workspace tabs; Ctrl+Shift+T: new
-  shell tab. Right-click a tab and choose **Move Left** or **Move Right** to
+- Ctrl+PageUp and Ctrl+PageDown move between workspace tabs. Click the plus
+  icon or press Ctrl+Shift+T to open a new shell tab.
+  Right-click a tab and choose **Move Left** or **Move Right** to
   change its position. All tabs have the same shell controls.
 - **Detach for SSH…** in the tab menu keeps the shell and its programs running.
   SSH into the same machine as the same user. Run `nightty --attach` to resume
@@ -293,8 +294,10 @@ search again; Escape or Close returns to the original folder. This search finds
   `nightty --attach ID`. The same flags work with `./run.sh`.
   Normal tab close ends the session. Disconnecting an SSH attachment leaves
   the session running, and exiting its shell ends it.
-- The current Shell, Commander or Project mode appears as a dropdown in the top
-  bar. The dropdown is disabled while a foreground program owns the current
+- The tinted dropdown in the top bar shows a terminal for Shell, two panes
+  for Commander or a folder for Project. Hover to see the current mode or
+  click to see all three modes and their shortcuts.
+  The dropdown is disabled while a foreground program owns the current
   tab's terminal and becomes available when the shell takes it back. An amber
   dot on a tab indicates that a nested Bash shell owns the terminal. To open
   the file panes while the terminal is busy, right-click its tab and choose
