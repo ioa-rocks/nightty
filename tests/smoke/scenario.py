@@ -733,7 +733,10 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     pane.view.set_cursor(Gtk.TreePath.new_from_indices([mark_position]), None, False)
                     pane.view.select_path(Gtk.TreePath.new_from_indices([mark_position]))
                     pane.selected()
-                    assert str(child) in window.command_prompt.get_text()
+                    with patch.object(window.shells.current, "workspace_prompt_length", 1):
+                        window.update_command_prompt()
+                        assert str(child) in window.command_prompt.get_text()
+                    window.update_command_prompt()
                     assert "draft.md" in window.status.get_text()
                     assert pane.move_by_key(pane.view, argparse.Namespace(keyval=Gdk.KEY_Insert, state=0))
                     assert pane.cursor_logical() == first_mark + 1
@@ -1874,7 +1877,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert shell.get_allow_hyperlink()
                     assert shell.workspace_url_tag >= 0 and shell.workspace_path_tag >= 0
                     checks.append("Ctrl+Enter and Shift+Enter reach the shell as newlines; terminal links register")
-                    step["short_tab"] = window.shells.new(command=["/bin/sh", "-c", "cd /; exec /bin/sh"])
+                    step["short_tab"] = window.shells.new(command=[
+                        "/bin/sh", "-c", "cd /; export PS1='[dev&<main>] $PWD> '; exec /bin/sh"])
                     step["number"] = 26
                 elif number == 26:
                     short_tab = step["short_tab"]
@@ -1889,6 +1893,8 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert window.active is window.panes[active]
                     assert window.active.path == Path("/")
                     assert window.panes[1 - active].path == browser["paths"][1 - active]
+                    if hasattr(short_tab, "get_text_range_format"):
+                        assert window.command_prompt.get_text().rstrip() == "[dev&<main>] />"
 
                     left, right = window.panes
                     window.activate_pane(right)
@@ -1904,6 +1910,9 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     short_tab = step["short_tab"]
                     if window.shells.update_cwd(short_tab) != project:
                         return True
+                    if hasattr(short_tab, "get_text_range_format"):
+                        assert window.command_prompt.get_text().rstrip() == f"[dev&<main>] {project}>"
+                        checks.append("Commander mirrors the tab's custom prompt after changing folders")
                     window.set_mode("console")
                     folder = shlex.quote(str(child / "assets"))
                     short_tab.feed_child(f'cdd() {{ cd "$1"; }}; cdd {folder}\n'.encode())

@@ -231,8 +231,11 @@ In Files, Insert or Ctrl+T marks a file and advances the cursor; Shift+Up/Down
 marks the current file and moves in that direction. Right-click toggles a mark
 without moving. A line closes each file list. Each pane's two-row footer shows one
 selected file's details or the selected count and size, then that pane's folder,
-entry count and available filesystem space. The command line below uses a
-`user@host:path$` prompt. F5 copies marked entries, or the current entry when
+entry count and available filesystem space. The command line below mirrors the
+last line of the tab's idle shell prompt, including colors, Git status and other
+customizations. It updates when the shell redraws its prompt. While the shell
+is busy, has unfinished input or is changing folders, Commander shows
+`user@host:path$` for the active pane. F5 copies marked entries, or the current entry when
 nothing is marked, and advances the Files cursor past the copied entries. F6
 moves the entries. In Gallery, Insert and Ctrl+T also toggle a mark and move
 down. Gallery file operations use marks when present and the card selection

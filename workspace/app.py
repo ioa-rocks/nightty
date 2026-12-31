@@ -498,6 +498,11 @@ class Window(Gtk.ApplicationWindow):
     def update_command_prompt(self):
         folder = (self.active.local_folder if self.active is not None else
                   self.initial_browser_state["paths"][self.initial_browser_state["active"]])
+        markup = self.shells.command_prompt(folder)
+        if markup:
+            self.command_prompt.set_markup(markup)
+            self.command_prompt.set_tooltip_text(self.command_prompt.get_text())
+            return
         display = self.display_path(folder)
         user = os.environ.get("USER") or str(os.geteuid())
         host = socket.gethostname().split(".")[0]

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 from string import Template
+from xml.etree import ElementTree
 
 
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "appearance.json"
@@ -19,6 +20,34 @@ OPTIONAL_PALETTE_KEYS = {"terminal_foreground", "terminal_background", "marked",
 FONT_SIZES = {"ui_px", "files_px", "small_px", "heading_px"}
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
 FONT_FAMILY = re.compile(r"[a-zA-Z0-9 _-]{1,64}\Z")
+
+
+def prompt_markup(html):
+    """Convert the last logical line of VTE's HTML export to safe Pango markup."""
+    line = html.removeprefix("<pre>").removesuffix("</pre>").rsplit("\n", 1)[-1]
+    try:
+        root = ElementTree.fromstring(f"<span>{line}</span>")
+    except ElementTree.ParseError:
+        return None
+    if not "".join(root.itertext()).strip():
+        return None
+    # Keep terminal text literal, including paths and branch names that look like markup.
+    for node in root.iter():
+        tag = node.tag
+        color = node.get("color", "")
+        background = node.get("style", "").removeprefix("background-color:")
+        node.attrib.clear()
+        if tag in {"b", "i", "u"}:
+            continue
+        node.tag = "span"
+        if tag == "font" and HEX_COLOR.fullmatch(color):
+            node.set("foreground", color)
+        elif tag == "span" and HEX_COLOR.fullmatch(background):
+            node.set("background", background)
+        elif tag == "strike":
+            node.set("strikethrough", "true")
+    return ElementTree.tostring(root, encoding="unicode")
+
 
 CSS = Template("""
 @define-color pane_rule mix($background, $accent, 0.45);
@@ -121,7 +150,7 @@ entry.quick-goto { background:$background; color:$foreground; border:0; border-r
 entry.quick-goto:focus-within { background-image:linear-gradient(to top, $focus 0px, $focus 1px, transparent 1px); }
 button.quick-goto-close { min-width:0; min-height:0; padding:0 5px; font-size:${small_px}px; }
 .command-row { background:$surface; padding:3px 6px; }
-.command-prompt { color:$accent; font-family:'$family'; font-size:${files_px}px; }
+.command-prompt { color:$terminal_foreground; font-family:'$family'; font-size:${files_px}px; font-weight:$files_weight; }
 entry.command-entry { background:$surface; background-image:none; border:0; border-radius:0; box-shadow:none; outline:0; padding:2px; }
 entry.command-entry:focus,
 entry.command-entry:focus-within { background-image:linear-gradient(to top, $focus 0px, $focus 2px, transparent 2px); }
@@ -199,6 +228,7 @@ def stylesheet(appearance):
                     "dialog_detail_px": fonts["ui_px"] + 2,
                     "dialog_button_px": fonts["ui_px"] + 4}
     palette = {"marked": "#b58900", "focus": "#cb4b16",
+               "terminal_foreground": appearance["palette"]["foreground"],
                "dialog_background": appearance["palette"].get("dialog_background", appearance["palette"]["background"])}
     return CSS.substitute(palette | appearance["palette"] | fonts | dialog_sizes |
                           {"file_text_px": file_text_px}).encode()

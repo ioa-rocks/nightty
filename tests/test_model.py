@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from workspace.agents import Agents
-from workspace.appearance import load_appearance
+from workspace.appearance import load_appearance, prompt_markup
 from workspace.model import Deletion, State, Transfer, context_for, directory_entries, sort_directory_rows
 
 
@@ -87,6 +87,14 @@ class WorkspaceTests(unittest.TestCase):
         path.write_text(json.dumps(appearance))
         with self.assertRaisesRegex(ValueError, "#RRGGBB"):
             load_appearance(path)
+
+    def test_shell_prompt_preserves_colors_and_literal_text(self):
+        html = ('<pre>previous command\n&lt;b&gt;&amp; [<font color="#D33682">main</font>|'
+                '<span style="background-color:#002B36"><b>✔</b></span>]$ </pre>')
+        self.assertEqual(prompt_markup(html),
+                         '<span>&lt;b&gt;&amp; [<span foreground="#D33682">main</span>|'
+                         '<span background="#002B36"><b>✔</b></span>]$ </span>')
+        self.assertIsNone(prompt_markup("<pre>previous command\n</pre>"))
 
     def test_copy_preserves_links_and_refuses_overwrite_and_self_copy(self):
         source, target = self.root / "source", self.root / "target"

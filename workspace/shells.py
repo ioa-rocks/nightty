@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
 from . import session
+from .appearance import prompt_markup
 from .widgets import Box, button, confirm, connect_click, connect_key, scrolled
 
 
@@ -216,6 +217,22 @@ class ShellTabs:
     def request_directory(self, terminal, folder):
         terminal.workspace_requested_folder = folder
         self.flush_commands(terminal)
+
+    def command_prompt(self, folder):
+        """Mirror the idle shell's input line without evaluating PS1 a second time."""
+        terminal = self.current
+        if (terminal is None or terminal.workspace_exited or not terminal.workspace_ready
+                or terminal.workspace_prompt_length != 0 or terminal.workspace_pending
+                or not hasattr(terminal, "get_text_range_format")):
+            return None
+        actual = self.update_cwd(terminal)
+        if actual is None or (actual != folder and not self.same_directory(actual, folder)):
+            return None
+        column, row = terminal.get_cursor_position()
+        # VTE joins soft wraps. Bound the lookback so a long line can't pull in scrollback.
+        html, _length = terminal.get_text_range_format(
+            Vte.Format.HTML, max(0, row - 7), 0, row, column)
+        return prompt_markup(html) if html else None
 
     def queue_browser_command(self, terminal, command, folder, *, on_success=None):
         terminal.workspace_pending.append((command, folder, on_success))
@@ -514,16 +531,22 @@ class ShellTabs:
             if not getattr(terminal, "workspace_closed", False):
                 GLib.idle_add(lambda: self.close(terminal, force=True, from_shell_exit=True))
 
+        def showing_prompt():
+            return terminal is self.current and self.window.mode in {"files", "gallery"}
+
         def ready():
             terminal.workspace_ready_source = 0
-            if not terminal.workspace_spawned or terminal.workspace_exited or terminal.workspace_ready:
+            if not terminal.workspace_spawned or terminal.workspace_exited:
                 return False
-            terminal.workspace_ready = True
-            self.flush_commands(terminal)
+            if not terminal.workspace_ready:
+                terminal.workspace_ready = True
+                self.flush_commands(terminal)
+            if showing_prompt():
+                self.window.update_command_prompt()
             return False
 
         def output_changed(*_):
-            if not terminal.workspace_spawned or terminal.workspace_ready:
+            if not terminal.workspace_spawned or (terminal.workspace_ready and not showing_prompt()):
                 return
             if terminal.workspace_ready_source:
                 GLib.source_remove(terminal.workspace_ready_source)
