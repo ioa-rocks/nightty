@@ -8,7 +8,7 @@ from pathlib import Path
 import queue
 import threading
 
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Graphene, Gtk, Pango
 
 from .archives import Archive, archive_format
 from .gallery import Gallery
@@ -17,6 +17,27 @@ from .widgets import (Box, button, connect_click, connect_focus, connect_key, dr
                       on_resize, scrolled)
 
 _CURRENT_ARCHIVE = object()
+
+
+class _FilenameRenderer(Gtk.CellRendererText):
+    """Align each filename with the prefix even when a fallback font is taller."""
+
+    def __init__(self, baseline, **kwargs):
+        super().__init__(**kwargs)
+        self.baseline = baseline
+
+    def do_snapshot(self, snapshot, widget, background_area, cell_area, flags):
+        layout = widget.create_pango_layout(self.props.text)
+        layout.set_single_paragraph_mode(True)
+        layout.set_ellipsize(self.props.ellipsize)
+        xpad = self.props.xpad
+        layout.set_width(max(0, cell_area.width - 2 * xpad) * Pango.SCALE)
+        # Measure after ellipsizing, which can remove the fallback glyphs.
+        y = cell_area.y + (self.baseline - layout.get_baseline()) / Pango.SCALE
+        snapshot.save()
+        snapshot.translate(Graphene.Point().init(cell_area.x + xpad, y))
+        snapshot.append_layout(layout, self.props.foreground_rgba)
+        snapshot.restore()
 
 
 class _FileListModel:
@@ -169,15 +190,16 @@ class Pane(Box):
         self.pending_restore_path = None
         # IconView otherwise gives fallback fonts (for example Japanese names)
         # taller cells, breaking the fixed-height two-column navigation grid.
-        self.row_text_height = self.view.create_pango_layout("Ag").get_pixel_size()[1]
+        row_layout = self.view.create_pango_layout("Ag")
+        self.row_text_height = row_layout.get_pixel_size()[1]
         # Shift the prefix and filename together within the fixed item width.
         marker = Gtk.CellRendererText(xpad=3, ypad=0, width_chars=1,
                                       weight=self.window.appearance["fonts"]["files_weight"])
         marker.set_fixed_size(-1, self.row_text_height)
         self.view.pack_start(marker, False)
         self.view.set_cell_data_func(marker, self.prefix_color)
-        renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, xpad=1, ypad=0,
-                                        weight=self.window.appearance["fonts"]["files_weight"])
+        renderer = _FilenameRenderer(row_layout.get_baseline(), ellipsize=Pango.EllipsizeMode.END,
+                                     xpad=1, ypad=0, weight=self.window.appearance["fonts"]["files_weight"])
         renderer.set_fixed_size(-1, self.row_text_height)
         self.renderer = renderer
         self.view.pack_start(renderer, True)

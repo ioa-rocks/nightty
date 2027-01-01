@@ -27,6 +27,25 @@ from .fakes import FakeAgents
 from .fixtures import build
 
 
+def filename_baseline(pane, name):
+    """Read the first text run's baseline inside a fixed-height Commander cell."""
+    from gi.repository import Gsk
+    rect = Gdk.Rectangle()
+    rect.width, rect.height = pane.view.get_item_width(), pane.row_text_height
+    snapshot = Gtk.Snapshot.new()
+    original = pane.renderer.props.text
+    try:
+        pane.renderer.props.text = name
+        pane.renderer.snapshot(snapshot, pane.view, rect, rect, Gtk.CellRendererState(0))
+    finally:
+        pane.renderer.props.text = original
+    node = snapshot.to_node()
+    while isinstance(node, (Gsk.ClipNode, Gsk.ContainerNode)):
+        node = node.get_child(0) if isinstance(node, Gsk.ContainerNode) else node.get_child()
+    assert isinstance(node, Gsk.TextNode), node
+    return node.get_offset().y
+
+
 def run_smoke(args, controls_only=False, capture_only=False):
     """Run the scenario and return the process exit status."""
     with tempfile.TemporaryDirectory(prefix="workspace-native-fixture-") as directory:
@@ -770,6 +789,7 @@ def run_smoke(args, controls_only=False, capture_only=False):
                     assert pane.store[2 * pane.capacity][1] == pane.entries[pane.capacity][1]
                     assert pane.store[2 * pane.capacity + 1][1] == pane.entries[2 * pane.capacity][1]
                     assert pane.store[4][1] == "0-日本語.txt"
+                    assert filename_baseline(pane, "0-日本語.txt") == filename_baseline(pane, "0-abc.txt")
                     row_rects = []
                     for row in range(pane.capacity + 1):
                         found, rect = pane.view.get_cell_rect(
