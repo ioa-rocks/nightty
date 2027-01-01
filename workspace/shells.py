@@ -257,7 +257,7 @@ class ShellTabs:
                     terminal.workspace_requested_folder = None
                 return
             terminal.workspace_attempted_folder = folder
-            self.send_browser_line(terminal, f"cd {shlex.quote(str(folder))}")
+            self.send_directory_change(terminal, folder)
             return
         terminal.workspace_browser_cwd = actual
         if terminal.workspace_requested_folder == folder:
@@ -272,6 +272,22 @@ class ShellTabs:
             return actual.samefile(desired)
         except OSError:
             return False
+
+    @staticmethod
+    def send_directory_change(terminal, folder):
+        request = terminal.workspace_directory_request
+        if request is not None and request.is_file():
+            # Refresh an empty Bash prompt. Its hook reads the path outside the command line.
+            try:
+                request.write_bytes(os.fsencode(folder) + b"\0")
+            except OSError:
+                pass
+            else:
+                terminal.workspace_command_completion = None
+                terminal.workspace_ready = False
+                terminal.feed_child(b"\r")
+                return
+        ShellTabs.send_browser_line(terminal, f" cd {shlex.quote(str(folder))}")
 
     @staticmethod
     def send_browser_line(terminal, command, *, on_success=None):
@@ -454,6 +470,7 @@ class ShellTabs:
         terminal.workspace_browser_refresh_pending = False
         terminal.workspace_requested_folder = None
         terminal.workspace_attempted_folder = None
+        terminal.workspace_directory_request = None
         terminal.workspace_command_completion = None
         terminal.workspace_mode = "console"
         terminal.workspace_inspector = None
@@ -480,7 +497,12 @@ class ShellTabs:
         terminal.workspace_cwd = folder
         # Shell directory already accounted for by the panes or a command launched from them.
         terminal.workspace_browser_cwd = folder
-        argv = command or [os.environ.get("SHELL", "/bin/bash"), "-i"]
+        shell = os.environ.get("SHELL", "/bin/bash")
+        directory_sync = not command and Path(shell).name == "bash"
+        if directory_sync:
+            argv = [shell, "--rcfile", str(Path(__file__).with_name("bashrc")), "-i"]
+        else:
+            argv = command or [shell, "-i"]
         self.sequence += 1
         terminal.workspace_tab_number = self.sequence
         tab_name = str(folder)
@@ -575,11 +597,13 @@ class ShellTabs:
         env["VTE_VERSION"] = str(Vte.get_major_version() * 10000
                                  + Vte.get_minor_version() * 100 + Vte.get_micro_version())
         try:
-            _address, control, process = session.start(folder, argv, env=env)
+            address, control, process = session.start(folder, argv, env=env, directory_sync=directory_sync)
         except OSError as error:
             terminal.workspace_exited = True
             self.window.failure(error)
         else:
+            if directory_sync:
+                terminal.workspace_directory_request = address.with_name(session.DIRECTORY_REQUEST)
             terminal.workspace_session = control
             terminal.workspace_session_watch = GLib.io_add_watch(
                 control.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,

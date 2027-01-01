@@ -80,3 +80,37 @@ class TerminalSessionTests(unittest.TestCase):
             self.assertEqual(server.wait(3), 0)
             self.assertFalse(address.exists())
             self.assertFalse(Path(f"/proc/{pid}").exists())
+
+    def test_bash_directory_sync_refreshes_the_prompt_without_a_history_entry(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            home = root / "home"
+            home.mkdir()
+            (home / ".bashrc").write_text("PS1='nightty:\\w> '\nHISTCONTROL=\nHISTIGNORE=\n")
+            destination = root / "folder with spaces and 'quotes'"
+            destination.mkdir()
+            history = home / "history"
+            rcfile = session.SCRIPT.with_name("bashrc")
+            address, owner, server = session.start(
+                root, ["/bin/bash", "--rcfile", str(rcfile), "-i"], directory_sync=True,
+                env=dict(os.environ, HOME=str(home), HISTFILE=str(history), TERM="dumb"))
+            self.addCleanup(server.wait, 5)
+            with owner:
+                owner.settimeout(3)
+                pid, master = session.receive_terminal(owner)
+                try:
+                    self.read_to(master, os.fsencode(f"nightty:{root}> "))
+                    request = address.with_name(session.DIRECTORY_REQUEST)
+                    request.write_bytes(os.fsencode(destination) + b"\0")
+                    os.write(master, b"\r")
+                    output = self.read_to(master, os.fsencode(f"nightty:{destination}> "))
+                    self.assertNotIn(b"cd ", output)
+                    self.assertEqual(Path(os.readlink(f"/proc/{pid}/cwd")), destination)
+                    os.write(master, b"cd .\nexit\n")
+                    self.read_to(master, b"exit\r\n")
+                finally:
+                    os.close(master)
+            self.assertEqual(server.wait(3), 0)
+            self.assertEqual([line for line in history.read_text().splitlines()
+                              if line.lstrip().startswith("cd ")], ["cd ."])
+            self.assertFalse(address.parent.exists())

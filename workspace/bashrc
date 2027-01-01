@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MPL-2.0
+
+_nightty_directory_request=$NIGHTTY_DIRECTORY_REQUEST
+unset NIGHTTY_DIRECTORY_REQUEST
+
+if [[ -r ~/.bashrc ]]; then
+    source ~/.bashrc
+fi
+
+_nightty_sync_directory() {
+    local status=$? folder
+    if [[ -s $_nightty_directory_request ]] && IFS= read -r -d '' folder < "$_nightty_directory_request"; then
+        : >| "$_nightty_directory_request"
+        CDPATH= builtin cd -- "$folder" || :
+    fi
+    return "$status"
+}
+
+# Run before prompt hooks so their title, colors and Git status use the new folder.
+if PROMPT_COMMAND=(_nightty_sync_directory "${PROMPT_COMMAND[@]}"); then
+    : >| "$_nightty_directory_request"
+fi

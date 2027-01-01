@@ -27,6 +27,7 @@ PACKET = 4096
 STATUS_PACKET = 32768
 SESSION_ROOT = Path("/tmp")
 SESSION_PREFIX = "nightty-"
+DIRECTORY_REQUEST = "directory-request"
 
 
 def channel():
@@ -53,9 +54,12 @@ def receive_terminal(client):
     raise OSError(message.decode(errors="replace") or "Terminal session ended during startup")
 
 
-def start(folder, argv, *, env=None):
+def start(folder, argv, *, env=None, directory_sync=False):
     directory = Path(tempfile.mkdtemp(prefix=SESSION_PREFIX, dir=SESSION_ROOT))
     address = directory / "session"
+    if directory_sync:
+        env = dict(os.environ if env is None else env,
+                   NIGHTTY_DIRECTORY_REQUEST=str(directory / DIRECTORY_REQUEST))
     client, server = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     try:
         process = subprocess.Popen(
@@ -240,6 +244,7 @@ def run_server(fd, address, argv):
             return 1
         finally:
             address.with_name("status").unlink(missing_ok=True)
+            address.with_name(DIRECTORY_REQUEST).unlink(missing_ok=True)
             address.unlink(missing_ok=True)
             address.parent.rmdir()
     return 0
